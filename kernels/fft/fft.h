@@ -23,6 +23,7 @@
 #ifndef KERNELS_FFT_FFT_H_
 #define KERNELS_FFT_FFT_H_
 
+#include <algorithm>
 #include <string>
 #include "core/context.h"
 #include "core/logging.h"
@@ -41,10 +42,6 @@
 #define FFT_DIM_MAX 3
 #endif
 
-#ifndef FFT_L_LIMIT
-#define FFT_L_LIMIT 4096
-#endif
-
 #ifndef FFT_L_LIMIT_MATMUL_300
 #define FFT_L_LIMIT_MATMUL_300 4096
 #endif
@@ -61,6 +58,9 @@
 #define FFT_HALF(x) ((x) / 2 + 1)
 #endif
 
+// Maximum number of large stages, or small stages inside one large stage.
+#define FFT_MAX_STAGES 21
+
 #ifndef FFT_MAXFACTORS
 #define FFT_MAXFACTORS 278  // max length of factors[] in plan
 #endif
@@ -69,12 +69,21 @@
 #define MAX_DFT_MATRIX_NR 8
 #endif
 
+#define FFT_MAX_SMALL_RADIX 64
+
+// Butterfly kernels reserve DFT_TABLE_SIZE float elements in SRAM.
 #ifndef DFT_TABLE_SIZE
 #define DFT_TABLE_SIZE \
   (32 * 32 * (MAX_DFT_MATRIX_NR + 1) * 8 * 2 + (MAX_DFT_MATRIX_NR + 1) * 8)
-// radix-16, 21-stages, double, complex
-// + addrs size
 #endif
+
+// GDRAM stores the header and up to seven complex-float radix matrices.
+#define FFT_DFT_GDRAM_BYTES                                                  \
+  ((MAX_DFT_MATRIX_NR + 1) * 2 * sizeof(int) +                               \
+    (MAX_DFT_MATRIX_NR - 1) * FFT_MAX_SMALL_RADIX * FFT_MAX_SMALL_RADIX * 2 * \
+       sizeof(float))
+static_assert(FFT_DFT_GDRAM_BYTES <= DFT_TABLE_SIZE * sizeof(float),
+              "DFT table must fit in the butterfly SRAM partition");
 
 // transform directions
 #define FFT_FORWARD (0)
@@ -83,6 +92,22 @@
 #define FFT_PI (3.1415926535897932384626433832795)
 
 #define NRAM_SIZE_370 753664
+
+static inline int stockhamRFFTDataRowNum(const int L, const int L_sub) {
+  if (L <= L_sub) {
+    return L;
+  }
+  const int part_num = L / L_sub + (L % L_sub > 0 ? 1 : 0);
+  const int half_part_num = part_num / 2;
+  return std::max(half_part_num * L_sub, L - half_part_num * L_sub + 1);
+}
+
+// Captured as a kernel argument value; no host-to-device factor copy is needed.
+struct FFTKernelFactors {
+  int factors[FFT_MAXFACTORS];
+};
+
+enum FFTDftMatrixMode { FFT_DFT_FULL, FFT_DFT_R2C, FFT_DFT_C2R };
 
 struct dft_table_entry {
   int radix;
@@ -155,6 +180,7 @@ struct cnfftMatmulAddrs {
   void *output_contiguous_addr;
   void *internal_workspace_addr;
   size_t internal_workspace_size;
+  size_t internal_workspace_offset;  // byte offset in user-owned reserve space
 };
 
 // struct for CNFFT_FUNC_MATMUL strategy.
@@ -178,8 +204,6 @@ struct cnfftButterflyAddrs {
   void *dft_matrix_2d;
   void *idft_matrix;
   void *idft_matrix_2d;
-  int *factors;
-  int *factors_2d;
   void *input_pad_addr;
   void *input_copy_workspace_addr;
   void *output_copy_workspace_addr;
@@ -215,6 +239,8 @@ struct mluOpFFTStruct {
               // Cooley-Tukey algorithm
   int L_sub;  // The size that can be put down on NRAM: L_sub * 2^m, only used
               // by  Stockham algorithm
+  size_t twiddles_used_bytes;     // Row or 1D twiddle bytes per direction.
+  size_t twiddles_2d_used_bytes;  // Column twiddle bytes per direction.
   int prime;  // wether fft1d'size contains a prime number > 64
   bool is_input_contiguous;
   bool is_output_contiguous;
@@ -229,18 +255,6 @@ struct mluOpFFTStruct {
   cnfftMatmulAddrs matmul_addrs;
   int *factors;
   int *factors_2d;
-  void *twiddles;
-  void *twiddles_2d;
-  void *twiddles_end;
-  void *twiddles_2d_end;
-  void *twiddles_inv;
-  void *twiddles_inv_2d;
-  void *twiddles_inv_end;
-  void *twiddles_inv_2d_end;
-  void *dft_matrix;
-  void *dft_matrix_2d;
-  void *idft_matrix;
-  void *idft_matrix_2d;
   cnfftButterflyAddrs mlu_addrs;
 
   // bluestein_fft
@@ -306,6 +320,19 @@ struct AddrNode {
   DT *wz_r;
   DT *wz_i;
 };
+
+// Generate twiddles and DFT tables in the FFT reserve area on device.
+mluOpStatus_t kernelGenerateTwiddles(mluOpHandle_t handle, const int *factors,
+                                     void *twiddles, bool is_r2c, bool is_c2r,
+                                     bool is_column, int direction,
+                                     void *inverse);
+mluOpStatus_t generateTwiddles(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan);
+mluOpStatus_t kernelGenerateDftTable(mluOpHandle_t handle, const int *factors,
+                                    void *output, int direction, void *inverse);
+mluOpStatus_t kernelGenerateDenseDft(mluOpHandle_t handle, int radix,
+                                    FFTDftMatrixMode mode, int direction,
+                                    mluOpDataType_t dtype, void *output);
+mluOpStatus_t generateDftMatrix(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan);
 
 mluOpStatus_t selectFFTStrategy(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
                                 const std::string make_plan_api);

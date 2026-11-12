@@ -31,6 +31,12 @@
 #include "api_test_tools.h"
 
 namespace mluopapitest {
+TEST(fft_plan_descriptor, DestroyUnconfiguredPlan) {
+  mluOpFFTPlan_t plan = nullptr;
+  ASSERT_EQ(MLUOP_STATUS_SUCCESS, mluOpCreateFFTPlan(&plan));
+  EXPECT_EQ(MLUOP_STATUS_SUCCESS, mluOpDestroyFFTPlan(plan));
+}
+
 TEST(fft_plan_descriptor, BAD_PARAM_DestroyDesc_null) {
   try {
     mluOpFFTPlan_t fft_plan = nullptr;

@@ -1,0 +1,81 @@
+/*************************************************************************
+ * Copyright (C) [2024] by Cambricon, Inc.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included
+ * in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+ * OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ * IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ * CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+ * TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+ * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *************************************************************************/
+
+#include <cstring>
+#include "mlu.h"
+#include "kernels/fft/fft.h"
+#include "kernels/fft/fft_optm_device/fft_generate_twiddles.h"
+
+__nram__ unsigned char nram_buffer[MAX_NRAM_SIZE];
+
+__mlu_global__ void MLUKernelGenerateTwiddles(FFTKernelFactors args,
+                                              float *twiddles, bool is_r2c,
+                                              bool is_c2r, bool is_column,
+                                              int direction, float *inverse) {
+  if (__is_mpu()) return;
+  auto *twiddle_buffer = reinterpret_cast<float *>(nram_buffer);
+  const int *factors = args.factors;
+  const float sign = direction == FFT_FORWARD ? -1.0f : 1.0f;
+  int64_t offset = 0;
+  for (int stage = 2; stage <= factors[0]; ++stage) {
+    const int index = 5 * stage;
+    const int butterflies = factors[index + 2];
+    const int used = is_r2c || is_c2r ? FFT_HALF(butterflies) : butterflies;
+    offset += generateFFTTwiddleStage(
+        twiddle_buffer, twiddles + offset, inverse ? inverse + offset : nullptr,
+        factors[index], used, factors[index + 1], factors[1], is_column, sign);
+  }
+  // Small stages always use row layout. Only R2C reduces the first group.
+  for (int stage = 1; stage <= factors[0]; ++stage) {
+    const int start = factors[5 * stage + 4];
+    for (int small = 2; small <= factors[start]; ++small) {
+      const int index = start + 4 * small;
+      const int butterflies = factors[index + 2];
+      const int used =
+          is_r2c && stage == 1 ? FFT_HALF(butterflies) : butterflies;
+      offset += generateFFTTwiddleStage(
+          twiddle_buffer, twiddles + offset,
+          inverse ? inverse + offset : nullptr, factors[index], used,
+          factors[index + 1], factors[5 * stage], false, sign);
+    }
+  }
+}
+
+mluOpStatus_t kernelGenerateTwiddles(mluOpHandle_t handle, const int *factors,
+                                     void *twiddles, bool is_r2c, bool is_c2r,
+                                     bool is_column, int direction,
+                                     void *inverse) {
+  FFTKernelFactors args;
+  std::memcpy(args.factors, factors, sizeof(args.factors));
+
+  cnrtDim3_t k_dim;
+  k_dim.x = handle->core_num_per_cluster;
+  k_dim.y = mluop::runtime::getClusterLimitCapability(handle);
+  k_dim.z = 1;
+  cnrtFunctionType_t k_type = cnrtFuncTypeUnion1;
+  KERNEL_CHECK(
+      (MLUKernelGenerateTwiddles<<<k_dim, k_type, handle->queue>>>(
+          args, static_cast<float *>(twiddles), is_r2c, is_c2r, is_column,
+          direction, static_cast<float *>(inverse))));
+  return MLUOP_STATUS_SUCCESS;
+}
