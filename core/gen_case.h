@@ -29,6 +29,7 @@
 #include <limits>
 #include <utility>
 #include <fstream>
+#include <cstdio>
 
 #include "mlu_op.h"
 #include "core/tensor.h"

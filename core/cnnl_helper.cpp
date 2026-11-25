@@ -21,6 +21,7 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  *************************************************************************/
 #include "cnnl_helper.h"
+#include <string>
 
 void mluOpCnnlCheck(mluOpStatus_t result, char const *const func,
                     const char *const file, int const line) {
@@ -29,7 +30,7 @@ void mluOpCnnlCheck(mluOpStatus_t result, char const *const func,
         "\"" + std::string(mluOpGetErrorString(result)).replace(0, 5, "CNNL") +
         " in " + std::string(func) + " at " + std::string(file) +
         " line: " + std::to_string(line) + "\"";
-    LOG(ERROR) << error;
+    LOG_ERROR("{}", error);
   }
 }
 
