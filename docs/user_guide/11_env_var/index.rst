@@ -50,7 +50,7 @@ MLUOP_GEN_CASE
 - export MLUOP_GEN_CASE=0：关闭 gen_case 模块功能。
 - export MLUOP_GEN_CASE=1：生成 prototxt，输入输出只保留 shape 等信息。
 - export MLUOP_GEN_CASE=2：生成 prototxt，并保留输入真实值。
-- export MLUOP_GEN_CASE=3：不生成 prototxt，只在屏幕上打印输入输出的 shape 等信息。
+- export MLUOP_GEN_CASE=3：不生成 prototxt，只在屏幕上打印输入输出的 shape 等信息。gen_case 默认允许输出 INFO 级别的日志。
 
 更详细请参见 `MLU-OPS GEN_CASE 使用指南 <https://github.com/Cambricon/mlu-ops/blob/master/docs/Gencase-User-Guide-zh.md>`_ 。
 
@@ -76,7 +76,7 @@ MLUOP_LOG_MAX_LEVEL
 
 **功能描述**
 
-设置允许输出的最高日志级别。仅当日志级别满足 ``severity <= max_level`` 时输出。
+设置全局日志阈值。以下示例适用于使用全局阈值的日志。各模块的有效阈值见 :ref:`MLUOP_LOG_MODULE_LEVELS`。
 
 **使用方法**
 
@@ -93,6 +93,21 @@ MLUOP_LOG_MAX_LEVEL
 也支持使用 ``ERROR``、``WARNING``、``API_TRACE``、``INFO``、``DEBUG1`` 到 ``DEBUG4`` 等名称，名称不区分大小写。未设置或设置非法值时默认为 0（ERROR）。
 
 旧的 ``MLUOP_MIN_LOG_LEVEL`` 和 ``MLUOP_LOG_PRINT`` 已废弃，不再生效；``MLUOP_MIN_VLOG_LEVEL`` 仍用于兼容现有 ``VLOG(n)`` 日志语句。
+
+.. _MLUOP_LOG_MODULE_LEVELS:
+
+MLUOP_LOG_MODULE_LEVELS
+#######################
+
+运行前可用逗号分隔的 ``模块名=等级`` 为指定模块设置阈值，等级取值与 :ref:`MLUOP_LOG_MAX_LEVEL` 相同。
+当前支持的模块名为 ``gen_case``，项目默认等级为 INFO。例如，只输出 gen_case 的 ERROR 日志：
+
+.. code-block:: bash
+
+   export MLUOP_LOG_MODULE_LEVELS='gen_case=ERROR'
+
+显式配置的模块使用自己的阈值，可以高于或低于全局阈值。未显式配置时，模块取项目默认等级和当前全局阈值中数值较高的一项，
+全局阈值可通过 ``mluOpSetMaxLogLevel()`` 动态调整。未知模块和无效条目会被忽略，同一模块以最后一个有效值为准。
 
 .. _MLUOP_MIN_VLOG_LEVEL:
 

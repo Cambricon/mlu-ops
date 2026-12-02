@@ -30,6 +30,8 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include "core/log_core/fmt_config.h"
@@ -163,6 +165,20 @@ class LogEngine {
     return severityEnabled(static_cast<int>(severity), maxLogLevel());
   }
 
+  static inline bool shouldLog(LogModule module, Severity severity) {
+    if (module == LogModule::Default) return shouldLog(severity);
+    return severityEnabled(static_cast<int>(severity), moduleMaxLevel(module));
+  }
+
+  // 带模块的日志在参数求值前检查模块阈值，普通日志由宏检查全局阈值。
+  template <typename First>
+  static bool moduleGate(const First& first, Severity severity) {
+    if constexpr (std::is_same_v<First, LogModule>) {
+      return shouldLog(first, severity);
+    }
+    return true;
+  }
+
   // 流式日志入口（LOG()/VLOG() 走这里）
   void Emit(Severity severity, const std::string &file, int line,
             const std::string &message);
@@ -174,11 +190,17 @@ class LogEngine {
   template <typename... Args>
   void EmitFmt(Severity severity, const char *file, int line,
                fmt::string_view fmt, Args &&...args) {
+    EmitFmt(severity, file, line, LogModule::Default, fmt, args...);
+  }
+
+  template <typename... Args>
+  void EmitFmt(Severity severity, const char* file, int line, LogModule module,
+               fmt::string_view fmt, Args&&... args) {
     // 引擎已析构（退出期）时不发射，避免访问已销毁单例成员。
     if (LOG_PREDICT_FALSE(!logEngineAlive())) {
       return;
     }
-    if (!LogEngine::shouldLog(severity)) {
+    if (!shouldLog(module, severity)) {
       return;
     }
     const spdlog::source_loc loc{file, line, nullptr};
@@ -226,6 +248,8 @@ class LogEngine {
   static int parseMaxLogLevelValue(const std::string &value, int default_para);
 
  private:
+  static int moduleMaxLevel(LogModule module);
+
   LogEngine();
   ~LogEngine();
 
@@ -239,5 +263,32 @@ class LogEngine {
 };
 
 END_LOG_NAMESPACE
+
+// 用 lambda 推导首参类型，兼容 C++17，推导时不求值。
+// 日志通过过滤后才在调用处计算格式串和参数，保留 __func__ 的含义。
+#define LOG_CORE_FMT(sev, first, ...)                                        \
+  ({                                                                         \
+    constexpr auto log_core_sev = ::LOG_CORE_NAMESPACE::Severity::sev;       \
+    auto log_core_arg_type = [&] { return std::forward_as_tuple((first)); }; \
+    using LogCoreFirstArg =                                                  \
+        std::tuple_element_t<0, decltype(log_core_arg_type())>;              \
+    if constexpr (std::is_same_v<std::decay_t<LogCoreFirstArg>,              \
+                                 ::LOG_CORE_NAMESPACE::LogModule>) {         \
+      if (::LOG_CORE_NAMESPACE::logEngineAlive()) {                          \
+        const auto& log_core_module = (first);                               \
+        if (::LOG_CORE_NAMESPACE::LogEngine::moduleGate(log_core_module,     \
+                                                        log_core_sev)) {     \
+          ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitFmt(               \
+              log_core_sev, __FILE__, __LINE__, log_core_module,             \
+              ##__VA_ARGS__);                                                \
+        }                                                                    \
+      }                                                                      \
+    } else if ((log_core_sev == ::LOG_CORE_NAMESPACE::Severity::kError ||    \
+                ::LOG_CORE_NAMESPACE::LogEngine::shouldLog(log_core_sev)) && \
+               ::LOG_CORE_NAMESPACE::logEngineAlive()) {                     \
+      ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitFmt(                   \
+          log_core_sev, __FILE__, __LINE__, first, ##__VA_ARGS__);           \
+    }                                                                        \
+  })
 
 #endif  // CORE_LOG_CORE_LOG_ENGINE_H_

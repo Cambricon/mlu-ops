@@ -14647,9 +14647,10 @@ typedef enum {
 typedef void (*MluOpLogCallback)(int level, const char *functionName, const char *message);
 
 /*!
- * @brief Sets the maximum log level.
+ * @brief Sets the global maximum log level.
  *
- * Messages with a level less than or equal to \p level are emitted.
+ * Each module uses the higher of its project default and the global level.
+ * An explicit MLUOP_LOG_MODULE_LEVELS entry overrides both for that module.
  *
  * @param[in] level
  * The maximum log level.
