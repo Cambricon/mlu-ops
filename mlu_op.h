@@ -14649,8 +14649,9 @@ typedef void (*MluOpLogCallback)(int level, const char *functionName, const char
 /*!
  * @brief Sets the global maximum log level.
  *
- * Each module uses the higher of its project default and the global level.
- * An explicit MLUOP_LOG_MODULE_LEVELS entry overrides both for that module.
+ * All modules emit messages allowed by the global level. A module may also
+ * emit more verbose messages according to its MLUOP_LOG_MODULE_LEVELS entry
+ * or, when that entry is absent, its project default.
  *
  * @param[in] level
  * The maximum log level.

@@ -100,14 +100,15 @@ MLUOP_LOG_MODULE_LEVELS
 #######################
 
 运行前可用逗号分隔的 ``模块名=等级`` 为指定模块设置阈值，等级取值与 :ref:`MLUOP_LOG_MAX_LEVEL` 相同。
-当前支持的模块名为 ``gen_case``，项目默认等级为 INFO。例如，只输出 gen_case 的 ERROR 日志：
+当前支持的模块名为 ``gen_case``，项目默认等级为 INFO。例如，全局阈值为 ERROR 时，以下配置让 gen_case 也只输出 ERROR：
 
 .. code-block:: bash
 
    export MLUOP_LOG_MODULE_LEVELS='gen_case=ERROR'
 
-显式配置的模块使用自己的阈值，可以高于或低于全局阈值。未显式配置时，模块取项目默认等级和当前全局阈值中数值较高的一项，
-全局阈值可通过 ``mluOpSetMaxLogLevel()`` 动态调整。未知模块和无效条目会被忽略，同一模块以最后一个有效值为准。
+全局阈值先行判断，只有未被全局放行的日志才检查模块阈值。模块阈值取显式配置值，未设置时取项目默认值。
+例如，全局设为 DEBUG1 时，即使设置了 ``gen_case=ERROR``，gen_case 的 DEBUG1 仍会输出。
+``mluOpSetMaxLogLevel()`` 动态调整全局阈值，对所有模块生效。未知模块和无效条目会被忽略，同一模块以最后一个有效值为准。
 
 .. _MLUOP_MIN_VLOG_LEVEL:
 

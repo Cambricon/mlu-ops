@@ -23,7 +23,9 @@
 #ifndef CORE_LOG_CORE_LOG_ENGINE_H_
 #define CORE_LOG_CORE_LOG_ENGINE_H_
 
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -166,11 +168,16 @@ class LogEngine {
   }
 
   static inline bool shouldLog(LogModule module, Severity severity) {
-    if (module == LogModule::Default) return shouldLog(severity);
-    return severityEnabled(static_cast<int>(severity), moduleMaxLevel(module));
+    if (shouldLog(severity)) return true;
+    if (module == LogModule::Default) return false;
+    // 全局未放行时，才读取模块的补充阈值。
+    static const ModuleLevels levels = readModuleLevels();
+    const auto index = static_cast<std::size_t>(module);
+    return index < levels.size() &&
+           severityEnabled(static_cast<int>(severity), levels[index]);
   }
 
-  // 带模块的日志在参数求值前检查模块阈值，普通日志由宏检查全局阈值。
+  // 带模块的日志在计算格式化参数前完成过滤。
   template <typename First>
   static bool moduleGate(const First& first, Severity severity) {
     if constexpr (std::is_same_v<First, LogModule>) {
@@ -248,7 +255,9 @@ class LogEngine {
   static int parseMaxLogLevelValue(const std::string &value, int default_para);
 
  private:
-  static int moduleMaxLevel(LogModule module);
+  using ModuleLevels =
+      std::array<int, static_cast<std::size_t>(LogModule::Count)>;
+  static ModuleLevels readModuleLevels();
 
   LogEngine();
   ~LogEngine();

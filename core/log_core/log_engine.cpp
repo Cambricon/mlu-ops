@@ -79,37 +79,10 @@ static_assert([] {
   return true;
 }(), "Log module names in MLUOP_LOG_MODULE_LEVELS must be unique");
 
-using ModuleLevels = std::array<int, kLogModules.size()>;
-
 std::string_view trim(std::string_view value) {
   const auto begin = value.find_first_not_of(" \t\r\n");
   if (begin == std::string_view::npos) return {};
   return value.substr(begin, value.find_last_not_of(" \t\r\n") - begin + 1);
-}
-
-ModuleLevels readModuleOverrides() {
-  ModuleLevels levels;
-  levels.fill(kMaxLogLevelUnset);
-  const char* env = std::getenv(kEnvModuleLevels);
-  if (!env) return levels;
-
-  std::istringstream entries(env);
-  std::string entry;
-  while (std::getline(entries, entry, ',')) {
-    const auto equal = entry.find('=');
-    if (equal == std::string::npos) continue;
-    const std::string_view item(entry);
-    const auto name = trim(item.substr(0, equal));
-    for (const auto& module : kLogModules) {
-      if (module.id != LogModule::Default && name == module.name) {
-        auto& level = levels[static_cast<std::size_t>(module.id)];
-        level = LogEngine::parseMaxLogLevelValue(
-            std::string(trim(item.substr(equal + 1))), level);
-        break;
-      }
-    }
-  }
-  return levels;
 }
 
 bool isPrintToScreen() { return isatty(fileno(stdout)); }
@@ -401,12 +374,32 @@ void LogEngine::setLogCallback(LogCallback callback) {
   callback_.store(callback, std::memory_order_relaxed);
 }
 
-int LogEngine::moduleMaxLevel(LogModule module) {
-  static const ModuleLevels overrides = readModuleOverrides();
-  const auto index = static_cast<std::size_t>(module);
-  if (index >= overrides.size()) return maxLogLevel();
-  if (overrides[index] != kMaxLogLevelUnset) return overrides[index];
-  return std::max(maxLogLevel(), static_cast<int>(kLogModules[index].default_level));
+LogEngine::ModuleLevels LogEngine::readModuleLevels() {
+  ModuleLevels levels{};
+  for (const auto& module : kLogModules) {
+    levels[static_cast<std::size_t>(module.id)] =
+        static_cast<int>(module.default_level);
+  }
+  const char* env = std::getenv(kEnvModuleLevels);
+  if (!env) return levels;
+
+  std::istringstream entries(env);
+  std::string entry;
+  while (std::getline(entries, entry, ',')) {
+    const auto equal = entry.find('=');
+    if (equal == std::string::npos) continue;
+    const std::string_view item(entry);
+    const auto name = trim(item.substr(0, equal));
+    for (const auto& module : kLogModules) {
+      if (module.id != LogModule::Default && name == module.name) {
+        auto& level = levels[static_cast<std::size_t>(module.id)];
+        level = LogEngine::parseMaxLogLevelValue(
+            std::string(trim(item.substr(equal + 1))), level);
+        break;
+      }
+    }
+  }
+  return levels;
 }
 
 int LogEngine::parseMaxLogLevelValue(const std::string& value,

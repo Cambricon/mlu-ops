@@ -127,9 +127,11 @@ TEST(LogModuleDeathTest, ExplicitThresholdAndLazyArguments) {
           return "{}";
         };
         auto callback = [](int severity, const char*, const char* message) {
-          if (severity != static_cast<int>(Severity::kInfo) ||
-              std::string(message) != "1")
-            std::_Exit(2);
+          const bool info = severity == static_cast<int>(Severity::kInfo) &&
+                            std::string(message) == "1";
+          const bool debug = severity == static_cast<int>(Severity::kDebug1) &&
+                             std::string(message) == "2";
+          if (!info && !debug) std::_Exit(2);
           std::fputs("received", stderr);
         };
         LogEngine::instance().setLogCallback(callback);
@@ -139,7 +141,7 @@ TEST(LogModuleDeathTest, ExplicitThresholdAndLazyArguments) {
         LogEngine::setMaxLogLevel(7);
         LOG_DEBUG1(module(), format(), ++arg_calls);
         std::_Exit(
-            module_calls == 3 && format_calls == 1 && arg_calls == 1 ? 0 : 1);
+            module_calls == 3 && format_calls == 2 && arg_calls == 2 ? 0 : 1);
       },
       ::testing::ExitedWithCode(0), "received");
 }
@@ -160,16 +162,42 @@ TEST(LogModuleDeathTest, ProjectDefaultFollowsHigherGlobalLevel) {
       ::testing::ExitedWithCode(0), "");
 }
 
-TEST(LogModuleDeathTest, ExplicitErrorOverridesProjectAndGlobalLevels) {
+TEST(LogModuleDeathTest, GlobalLevelCanReopenAndCloseModuleLogs) {
   ::testing::FLAGS_gtest_death_test_style = "threadsafe";
   ASSERT_EXIT(
       {
         setenv(kEnvModuleLevels, "gen_case=ERROR", 1);
-        LogEngine::setMaxLogLevel(static_cast<int>(Severity::kDebug1));
-        EXPECT_TRUE(LogEngine::shouldLog(Severity::kDebug1));
-        EXPECT_TRUE(LogEngine::shouldLog(LogModule::GenCase, Severity::kError));
-        EXPECT_FALSE(LogEngine::shouldLog(LogModule::GenCase, Severity::kInfo));
+        int emitted = 0;
+        auto debug = [&] { LOG_DEBUG1(LogModule::GenCase, "{}", ++emitted); };
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
+        LOG_INFO(LogModule::GenCase, "{}", ++emitted);
+        debug();
+        EXPECT_EQ(0, emitted);
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG1);
+        debug();
+        EXPECT_EQ(1, emitted);
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
+        debug();
+        EXPECT_EQ(1, emitted);
         std::_Exit(HasFailure() ? 1 : 0);
+      },
+      ::testing::ExitedWithCode(0), "");
+}
+
+TEST(LogModuleDeathTest, GlobalPassSkipsModuleConfiguration) {
+  ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+  ASSERT_EXIT(
+      {
+        setenv(kEnvModuleLevels, "gen_case=ERROR", 1);
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG1);
+        int emitted = 0;
+        auto debug = [&] { LOG_DEBUG1(LogModule::GenCase, "{}", ++emitted); };
+        debug();
+        // 全局放行的调用不会初始化模块表，首次回退应读到新配置。
+        setenv(kEnvModuleLevels, "gen_case=DEBUG1", 1);
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
+        debug();
+        std::_Exit(emitted == 2 ? 0 : 1);
       },
       ::testing::ExitedWithCode(0), "");
 }
