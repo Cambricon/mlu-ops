@@ -40,8 +40,6 @@
 #include "core/logging.h"
 #include "core/platform/env_time.h"
 
-using mluop::log::LogModule;
-
 namespace mluop {
 namespace gen_case {
 
@@ -152,8 +150,7 @@ void genCaseModeRestore() {
       return;
     }
   }
-  LOG_WARNING(LogModule::GenCase,
-              "[gen_case] GEN_CASE_END not matched, please check.");
+  LOG_WARNING("[gen_case] GEN_CASE_END not matched, please check.");
 }
 
 // should update mode in mode_stacks_
@@ -172,7 +169,7 @@ void genCaseModeSet(int mode) {
     gen_case_mode_ = mode;
   }
   // 解锁后打印，避免日志回调再次设置模式时死锁。
-  LOG_INFO(LogModule::GenCase, "[gen_case] Set GEN_CASE mode to {}.", mode);
+  LOG_INFO("[gen_case] Set GEN_CASE mode to {}.", mode);
 }
 
 std::string genCaseConfig::replacePlaceholder(std::string pathStr) {
@@ -185,7 +182,7 @@ std::string genCaseConfig::replacePlaceholder(std::string pathStr) {
     int dev_index = -1;
     cnrtRet_t ret = cnrtGetDevice(&dev_index);
     if (ret != cnrtSuccess || dev_index < 0) {
-      LOG_ERROR(LogModule::GenCase, "get device ID failed.");
+      LOG_ERROR("get device ID failed.");
     }
     pathStr.replace(pos, 10, "deviceid" + std::to_string(dev_index));
   }
@@ -378,7 +375,6 @@ void genCaseHandle(PbNode *node, mluOpHandle_t handle) {
 void genCaseHandleParam(PbNode *node) {
   if (node->handle_param.params.empty()) {
     LOG_ERROR(
-        LogModule::GenCase,
         "[gen_case] HandleParam generation failed, please set handle first!");
   } else {
     node->handle_param.name = "handle_param";
@@ -449,7 +445,7 @@ void PbNode::getHandleParam() {
       round_mode_str = "ROUND_OFF_ZERO";
       break;
     default:
-      LOG_ERROR(LogModule::GenCase, "[gen_case]: unsupportted round mode: {}",
+      LOG_ERROR("[gen_case]: unsupportted round mode: {}",
                 static_cast<int>(round_mode_enum));
   }
   this->handle_param.params.push_back({"round_mode", round_mode_str});
@@ -491,8 +487,7 @@ std::string PbNode::getFolderName() {
   } else {
     char current_dir[PATH_MAX];
     if (getcwd(current_dir, sizeof(current_dir)) == NULL) {
-      LOG_ERROR(LogModule::GenCase,
-                "[gen_case]: get current directory failed! ({}: {})", errno,
+      LOG_ERROR("[gen_case]: get current directory failed! ({}: {})", errno,
                 strerror(errno));
       return "NULL";
     }
@@ -540,7 +535,7 @@ void PbNode::printOnScreen() {
     }
     print_info << descToString(tensors[i].desc, ' ') << " }";
   }
-  LOG_INFO(LogModule::GenCase, "{} ", print_info.str());
+  LOG_INFO("{} ", print_info.str());
 }
 
 void PbNode::dumpDataFile(std::string file_name, std::string folder_name,
@@ -549,7 +544,7 @@ void PbNode::dumpDataFile(std::string file_name, std::string folder_name,
   cnrtQueue_t queue;
   mluOpGetQueue(handle, &queue);
   if (cnrtSuccess != cnrtQueueSync(queue)) {
-    LOG_ERROR(LogModule::GenCase, "[gen_case] syncQueue failed");
+    LOG_ERROR("[gen_case] syncQueue failed");
   }
 
   uint64_t total_num = getTensorSize(index);
@@ -604,7 +599,7 @@ void PbNode::debugTensorAddress() {
     for (const auto &tensor : tensors) {
       fmt_oss << tensor.id << ": " << tensor.device_ptr << ", ";
     }
-    LOG_INFO(LogModule::GenCase, "{}", fmt_oss.str());
+    LOG_INFO("{}", fmt_oss.str());
   }
 }
 
@@ -623,7 +618,7 @@ void PbNode::dumpOutputFile() {
         cnrtQueue_t queue;
         mluOpGetQueue(handle, &queue);
         if (cnrtSuccess != cnrtQueueSync(queue)) {
-          LOG_ERROR(LogModule::GenCase, "[gen_case] syncQueue failed!");
+          LOG_ERROR("[gen_case] syncQueue failed!");
         } else {
           // TO DO : should consider malloc failure
           std::string folder_name = getFolderName();
@@ -656,8 +651,7 @@ void PbNode::dumpToFile(bool valueDump) {
   int error_number = mkdir();
   // use lock to ensure mkdir not conflict
   if (error_number != 0 && error_number != 17) {
-    LOG_ERROR(LogModule::GenCase,
-              "[gen_case]: mkdir folder failed for {} ! ({}: {})", folder_name,
+    LOG_ERROR("[gen_case]: mkdir folder failed for {} ! ({}: {})", folder_name,
               errno, strerror(errno));
     return;
   }
@@ -668,7 +662,7 @@ void PbNode::dumpToFile(bool valueDump) {
     case_file_name = folder_name + "/" + file_name + ".prototxt";
     this->file_name = file_name;
     this->case_file_name = case_file_name;
-    LOG_INFO(LogModule::GenCase, "[gen_case] Generate {}", case_file_name);
+    LOG_INFO("[gen_case] Generate {}", case_file_name);
   } else {
     file_name = this->file_name;
     case_file_name = this->case_file_name;
@@ -811,9 +805,9 @@ std::string descToString(mluOpTensorDescriptor_t desc, char delimiter) {
   if (desc->getPointerMode() == MLUOP_POINTER_MODE_HOST) {
     tensor_info << "  pointer_mode: POINTER_MODE_HOST" << delimiter;
     if ((total_element_num != 1) || (dim != 0)) {
-      LOG_WARNING(LogModule::GenCase,
-                  "[gen_case] Tensor has been set to POINTER_MODE_HOST, "
-                  "but it is not a scalar");
+      LOG_WARNING(
+          "[gen_case] Tensor has been set to POINTER_MODE_HOST, "
+          "but it is not a scalar");
     } else {
       tensor_info << "  is_cpu_scalar: 1" << delimiter;
     }
@@ -848,17 +842,16 @@ const char MLUOP_WIN_API *mluOpGetGenCaseDirectory(char *buffer,
                                                    mluOpStatus_t *status) {
   std::string ret = mluop::gen_case::genCaseConfig::getDirectory();
   if (ret == "") {
-    LOG_ERROR(LogModule::GenCase,
-              "[mluOpGetGenCaseDirectory] getting directory failed!");
+    LOG_ERROR("[mluOpGetGenCaseDirectory] getting directory failed!");
     mluop::gen_case::genCaseConfig::setValue(pathLen, (size_t)0);
     mluop::gen_case::genCaseConfig::setValue(status,
                                              MLUOP_STATUS_INTERNAL_ERROR);
     return nullptr;
   }
   if (ret.size() >= bufferSize && buffer != nullptr) {
-    LOG_ERROR(LogModule::GenCase,
-              "[mluOpGetGenCaseDirectory] buffer size is too small to "
-              "store the gen case directory.");
+    LOG_ERROR(
+        "[mluOpGetGenCaseDirectory] buffer size is too small to "
+        "store the gen case directory.");
     mluop::gen_case::genCaseConfig::setValue(pathLen, (size_t)0);
     mluop::gen_case::genCaseConfig::setValue(status, MLUOP_STATUS_BAD_PARAM);
     return buffer;
@@ -866,8 +859,7 @@ const char MLUOP_WIN_API *mluOpGetGenCaseDirectory(char *buffer,
   if (buffer == nullptr) {
     char *newBuffer = (char *)malloc(ret.size() + 1);
     if (newBuffer == nullptr) {
-      LOG_ERROR(LogModule::GenCase,
-                "[mluOpGetGenCaseDirectory] malloc failed.");
+      LOG_ERROR("[mluOpGetGenCaseDirectory] malloc failed.");
       mluop::gen_case::genCaseConfig::setValue(pathLen, (size_t)0);
       mluop::gen_case::genCaseConfig::setValue(status,
                                                MLUOP_STATUS_ALLOC_FAILED);

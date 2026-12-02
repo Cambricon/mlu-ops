@@ -47,6 +47,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>  // NOLINT(build/c++11)
 #include <sstream>
@@ -83,6 +84,55 @@ std::string_view trim(std::string_view value) {
   const auto begin = value.find_first_not_of(" \t\r\n");
   if (begin == std::string_view::npos) return {};
   return value.substr(begin, value.find_last_not_of(" \t\r\n") - begin + 1);
+}
+
+using NamedLevels = std::map<std::string, int, std::less<>>;
+
+NamedLevels readNamedLevels() {
+  NamedLevels levels;
+  for (const auto& module : kLogModules) {
+    if (!module.name.empty()) {
+      levels.emplace(module.name, static_cast<int>(module.default_level));
+    }
+  }
+  const char* env = std::getenv(kEnvModuleLevels);
+  if (!env) return levels;
+
+  std::istringstream entries(env);
+  std::string entry;
+  while (std::getline(entries, entry, ',')) {
+    const std::string_view item(entry);
+    const auto equal = item.find('=');
+    if (equal == item.npos) continue;
+    const auto name = trim(item.substr(0, equal));
+    const int level = LogEngine::parseMaxLogLevelValue(
+        std::string(trim(item.substr(equal + 1))), kMaxLogLevelUnset);
+    if (!name.empty() && level != kMaxLogLevelUnset) {
+      levels[std::string(name)] = level;
+    }
+  }
+  return levels;
+}
+
+// 静态析构中的新调用点仍可能首次查询模块。
+std::atomic<bool> moduleLevelsRetired{false};
+std::mutex moduleLevelsMutex;
+
+struct NamedLevelConfig {
+  const NamedLevels levels = readNamedLevels();
+  ~NamedLevelConfig() {
+    std::lock_guard<std::mutex> lock(moduleLevelsMutex);
+    moduleLevelsRetired.store(true);
+  }
+};
+
+int moduleLevelByName(std::string_view name) {
+  if (moduleLevelsRetired.load()) return kMaxLogLevelUnset;
+  std::lock_guard<std::mutex> lock(moduleLevelsMutex);
+  if (moduleLevelsRetired.load()) return kMaxLogLevelUnset;
+  static const NamedLevelConfig config;
+  const auto it = config.levels.find(name);
+  return it == config.levels.end() ? kMaxLogLevelUnset : it->second;
 }
 
 bool isPrintToScreen() { return isatty(fileno(stdout)); }
@@ -378,28 +428,15 @@ LogEngine::ModuleLevels LogEngine::readModuleLevels() {
   ModuleLevels levels{};
   for (const auto& module : kLogModules) {
     levels[static_cast<std::size_t>(module.id)] =
-        static_cast<int>(module.default_level);
-  }
-  const char* env = std::getenv(kEnvModuleLevels);
-  if (!env) return levels;
-
-  std::istringstream entries(env);
-  std::string entry;
-  while (std::getline(entries, entry, ',')) {
-    const auto equal = entry.find('=');
-    if (equal == std::string::npos) continue;
-    const std::string_view item(entry);
-    const auto name = trim(item.substr(0, equal));
-    for (const auto& module : kLogModules) {
-      if (module.id != LogModule::Default && name == module.name) {
-        auto& level = levels[static_cast<std::size_t>(module.id)];
-        level = LogEngine::parseMaxLogLevelValue(
-            std::string(trim(item.substr(equal + 1))), level);
-        break;
-      }
-    }
+        moduleLevelByName(module.name);
   }
   return levels;
+}
+
+bool LogEngine::fileModuleAllows(std::string_view file, Severity severity) {
+  file.remove_prefix(file.find_last_of("/\\") + 1);
+  const auto stem = file.substr(0, file.find('.'));
+  return severityEnabled(static_cast<int>(severity), moduleLevelByName(stem));
 }
 
 int LogEngine::parseMaxLogLevelValue(const std::string& value,

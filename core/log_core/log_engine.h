@@ -32,6 +32,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -117,6 +118,12 @@ inline bool logEngineAlive() {
 using LogCallback = void (*)(int severity, const char *function_name,
                              const char *message);
 
+struct LogSite {
+  const char* file;
+  int line;
+  bool (*file_gate)();
+};
+
 class LogMessage {
  public:
   LogMessage(std::string file, int line, Severity severity);
@@ -177,6 +184,14 @@ class LogEngine {
            severityEnabled(static_cast<int>(severity), levels[index]);
   }
 
+  static bool fileModuleAllows(std::string_view file, Severity severity);
+
+  static bool shouldLogFile(Severity severity, LogSite site) {
+    return shouldLog(severity) ||
+           (site.file_gate ? site.file_gate()
+                           : fileModuleAllows(site.file, severity));
+  }
+
   // 带模块的日志在计算格式化参数前完成过滤。
   template <typename First>
   static bool moduleGate(const First& first, Severity severity) {
@@ -195,22 +210,42 @@ class LogEngine {
   // 装配。 被过滤时不构造、不格式化、不输出。有回调时，body
   // 格式化一次后回调（传原始 severity）并复用交 spdlog。
   template <typename... Args>
-  void EmitFmt(Severity severity, const char *file, int line,
-               fmt::string_view fmt, Args &&...args) {
-    EmitFmt(severity, file, line, LogModule::Default, fmt, args...);
+  void EmitFmt(Severity severity, const char* file, int line, Args&&... args) {
+    EmitFmt(severity, LogSite{file, line, nullptr}, args...);
   }
 
   template <typename... Args>
-  void EmitFmt(Severity severity, const char* file, int line, LogModule module,
+  void EmitFmt(Severity severity, LogSite site, fmt::string_view fmt,
+               Args&&... args) {
+    if (logEngineAlive() && shouldLogFile(severity, site)) {
+      writeFmt(severity, site, fmt, args...);
+    }
+  }
+
+  template <typename... Args>
+  void EmitFmt(Severity severity, LogSite site, LogModule module,
                fmt::string_view fmt, Args&&... args) {
-    // 引擎已析构（退出期）时不发射，避免访问已销毁单例成员。
-    if (LOG_PREDICT_FALSE(!logEngineAlive())) {
-      return;
+    if (logEngineAlive() && shouldLog(module, severity)) {
+      writeFmt(severity, site, fmt, args...);
     }
-    if (!shouldLog(module, severity)) {
-      return;
-    }
-    const spdlog::source_loc loc{file, line, nullptr};
+  }
+
+  bool colorPrint() const;
+  void setColorPrint(bool color_print);
+
+  std::string logFile() const;
+  void setLogFile(const std::string& file_name);
+  void disableLogFile();
+
+  void setLogCallback(LogCallback callback);
+
+  static int parseMaxLogLevelValue(const std::string& value, int default_para);
+
+ private:
+  template <typename... Args>
+  void writeFmt(Severity severity, LogSite site, fmt::string_view fmt,
+                Args&&... args) {
+    const spdlog::source_loc loc{site.file, site.line, nullptr};
     const auto lvl = cvtSeverityToSpdlog(severity);
     LogCallback callback = callback_.load(std::memory_order_relaxed);
     if (LOG_PREDICT_FALSE(callback != nullptr)) {
@@ -243,18 +278,6 @@ class LogEngine {
     logger_->log(loc, lvl, fmt, args...);
   }
 
-  bool colorPrint() const;
-  void setColorPrint(bool color_print);
-
-  std::string logFile() const;
-  void setLogFile(const std::string &file_name);
-  void disableLogFile();
-
-  void setLogCallback(LogCallback callback);
-
-  static int parseMaxLogLevelValue(const std::string &value, int default_para);
-
- private:
   using ModuleLevels =
       std::array<int, static_cast<std::size_t>(LogModule::Count)>;
   static ModuleLevels readModuleLevels();
@@ -273,11 +296,22 @@ class LogEngine {
 
 END_LOG_NAMESPACE
 
+// 每个调用点首次回退到模块时缓存结果，全局阈值始终动态判断。
+#define LOG_CORE_FILE_GATE(sev)                             \
+  ([] {                                                     \
+    static const bool allowed =                             \
+        ::LOG_CORE_NAMESPACE::LogEngine::fileModuleAllows(  \
+            __FILE__, ::LOG_CORE_NAMESPACE::Severity::sev); \
+    return allowed;                                         \
+  })
+
 // 用 lambda 推导首参类型，兼容 C++17，推导时不求值。
 // 日志通过过滤后才在调用处计算格式串和参数，保留 __func__ 的含义。
 #define LOG_CORE_FMT(sev, first, ...)                                        \
   ({                                                                         \
     constexpr auto log_core_sev = ::LOG_CORE_NAMESPACE::Severity::sev;       \
+    const ::LOG_CORE_NAMESPACE::LogSite log_core_site{                       \
+        __FILE__, __LINE__, LOG_CORE_FILE_GATE(sev)};                        \
     auto log_core_arg_type = [&] { return std::forward_as_tuple((first)); }; \
     using LogCoreFirstArg =                                                  \
         std::tuple_element_t<0, decltype(log_core_arg_type())>;              \
@@ -288,15 +322,15 @@ END_LOG_NAMESPACE
         if (::LOG_CORE_NAMESPACE::LogEngine::moduleGate(log_core_module,     \
                                                         log_core_sev)) {     \
           ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitFmt(               \
-              log_core_sev, __FILE__, __LINE__, log_core_module,             \
-              ##__VA_ARGS__);                                                \
+              log_core_sev, log_core_site, log_core_module, ##__VA_ARGS__);  \
         }                                                                    \
       }                                                                      \
     } else if ((log_core_sev == ::LOG_CORE_NAMESPACE::Severity::kError ||    \
-                ::LOG_CORE_NAMESPACE::LogEngine::shouldLog(log_core_sev)) && \
+                ::LOG_CORE_NAMESPACE::LogEngine::shouldLogFile(              \
+                    log_core_sev, log_core_site)) &&                         \
                ::LOG_CORE_NAMESPACE::logEngineAlive()) {                     \
       ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitFmt(                   \
-          log_core_sev, __FILE__, __LINE__, first, ##__VA_ARGS__);           \
+          log_core_sev, log_core_site, first, ##__VA_ARGS__);                \
     }                                                                        \
   })
 

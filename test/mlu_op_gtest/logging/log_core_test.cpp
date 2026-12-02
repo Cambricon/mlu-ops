@@ -36,6 +36,7 @@
 #include "core/gen_case.h"
 #include "core/logging.h"
 #include "gtest/gtest.h"
+#include "log_header_probe.h"
 
 namespace mluop {
 namespace log {
@@ -198,6 +199,41 @@ TEST(LogModuleDeathTest, GlobalPassSkipsModuleConfiguration) {
         mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
         debug();
         std::_Exit(emitted == 2 ? 0 : 1);
+      },
+      ::testing::ExitedWithCode(0), "");
+}
+
+TEST(LogModuleDeathTest, AutomaticFileModules) {
+  ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+  ASSERT_EXIT(
+      {
+        setenv(kEnvModuleLevels,
+               "log_core_test=ERROR,log_core_test=INFO,log_core_test=bad,"
+               "log_header_probe=DEBUG1,gen_case=ERROR",
+               1);
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
+        static std::string received;
+        mluOpSetLogCallback([](int, const char*, const char* body) {
+          received += std::string(body) + "|";
+        });
+        int args = 0;
+        auto debug = [&] { LOG_DEBUG1("source debug {}", ++args); };
+        LOG_INFO("source info {}", ++args);
+        debug();
+        LOG_INFO(LogModule::GenCase, "explicit {}", ++args);
+        logFromHeaderForTest();
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG1);
+        debug();
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
+        debug();
+        EXPECT_EQ(2, args);
+        EXPECT_EQ("source info 1|header fmt|source debug 2|", received);
+        EXPECT_TRUE(LogEngine::fileModuleAllows("a/log_core_test.part.cpp",
+                                                Severity::kInfo));
+        EXPECT_TRUE(LogEngine::fileModuleAllows("dir\\log_header_probe.h",
+                                                Severity::kDebug1));
+        EXPECT_FALSE(LogEngine::fileModuleAllows("other.cpp", Severity::kInfo));
+        std::_Exit(HasFailure() ? 1 : 0);
       },
       ::testing::ExitedWithCode(0), "");
 }

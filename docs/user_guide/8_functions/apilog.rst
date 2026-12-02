@@ -14,11 +14,11 @@ API日志
       LOG_INFO("workspace size={}", workspace_size);
       LOG_DEBUG1("debug value={}", value);
 
-   这些宏会根据日志等级进行过滤；日志被过滤时不会执行格式化。
+   这些 fmt 宏自动使用调用点的文件名作为模块。例如，上一行若写在 ``core/tensor.cpp`` 中，设置 ``MLUOP_LOG_MODULE_LEVELS=tensor=DEBUG1`` 即可放行该 DEBUG1。过滤后才计算格式化参数。
 
 2. 在运行 Cambricon MLU-OPS 算子前，设置 :ref:`MLUOP_LOG_MAX_LEVEL` 环境变量指定全局阈值。例如，全局阈值为 ``WARNING`` 时，所有模块均可输出 ERROR 和 WARNING。全局过滤的等级还可由模块阈值放行。gen_case 默认额外允许 INFO，可通过 :ref:`MLUOP_LOG_MODULE_LEVELS` 调整。
 
-   例如，设置 ``MLUOP_LOG_MAX_LEVEL=WARNING`` 后，下面的日志会输出 ERROR 和 WARNING，不会输出 INFO：
+   例如，使用全局阈值且设置 ``MLUOP_LOG_MAX_LEVEL=WARNING`` 后，下面的日志会输出 ERROR 和 WARNING，不会输出 INFO：
 
    ::
 

@@ -14650,8 +14650,9 @@ typedef void (*MluOpLogCallback)(int level, const char *functionName, const char
  * @brief Sets the global maximum log level.
  *
  * All modules emit messages allowed by the global level. A module may also
- * emit more verbose messages according to its MLUOP_LOG_MODULE_LEVELS entry
- * or, when that entry is absent, its project default.
+ * emit more verbose fmt messages according to its MLUOP_LOG_MODULE_LEVELS
+ * entry or project default. The fmt macros use the source file stem unless
+ * the caller explicitly supplies a module.
  *
  * @param[in] level
  * The maximum log level.
