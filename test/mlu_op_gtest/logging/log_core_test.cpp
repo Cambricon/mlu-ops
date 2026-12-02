@@ -109,69 +109,72 @@ TEST(LogEngineTest, ParseMaxLogLevelValue) {
 }
 
 // 在独立进程中读取配置，避免测试顺序影响结果。
-TEST(LogModuleDeathTest, ExplicitThresholdAndLazyArguments) {
+TEST(FileLogDeathTest, FileThresholdAndLazyArguments) {
   ::testing::FLAGS_gtest_death_test_style = "threadsafe";
   ASSERT_EXIT(
       {
         setenv(kEnvModuleLevels,
-               "unknown=7,gen_case=0, gen_case = info ,gen_case=invalid", 1);
+               "log_core_test=0, log_core_test = info ,log_core_test=invalid",
+               1);
         LogEngine::setMaxLogLevel(0);
-        int module_calls = 0;
         int format_calls = 0;
         int arg_calls = 0;
-        auto module = [&] {
-          ++module_calls;
-          return LogModule::GenCase;
-        };
         auto format = [&] {
           ++format_calls;
           return "{}";
         };
+        static int received = 0;
         auto callback = [](int severity, const char*, const char* message) {
           const bool info = severity == static_cast<int>(Severity::kInfo) &&
                             std::string(message) == "1";
           const bool debug = severity == static_cast<int>(Severity::kDebug1) &&
                              std::string(message) == "2";
           if (!info && !debug) std::_Exit(2);
-          std::fputs("received", stderr);
+          ++received;
         };
         LogEngine::instance().setLogCallback(callback);
+        auto debug = [&] { LOG_DEBUG1(format(), ++arg_calls); };
+        debug();
         LOG_INFO(format(), ++arg_calls);
-        LOG_DEBUG1(module(), format(), ++arg_calls);
-        LOG_INFO(module(), format(), ++arg_calls);
         LogEngine::setMaxLogLevel(7);
-        LOG_DEBUG1(module(), format(), ++arg_calls);
-        std::_Exit(
-            module_calls == 3 && format_calls == 2 && arg_calls == 2 ? 0 : 1);
-      },
-      ::testing::ExitedWithCode(0), "received");
-}
-
-TEST(LogModuleDeathTest, ProjectDefaultFollowsHigherGlobalLevel) {
-  ::testing::FLAGS_gtest_death_test_style = "threadsafe";
-  ASSERT_EXIT(
-      {
-        unsetenv(kEnvModuleLevels);
-        unsetenv(kEnvMaxLogLevel);
-        EXPECT_FALSE(LogEngine::shouldLog(Severity::kInfo));
-        EXPECT_TRUE(LogEngine::shouldLog(LogModule::GenCase, Severity::kInfo));
-        EXPECT_FALSE(LogEngine::shouldLog(LogModule::GenCase, Severity::kDebug1));
-        LogEngine::setMaxLogLevel(static_cast<int>(Severity::kDebug1));
-        EXPECT_TRUE(LogEngine::shouldLog(LogModule::GenCase, Severity::kDebug1));
+        debug();
+        EXPECT_EQ(2, format_calls);
+        EXPECT_EQ(2, arg_calls);
+        EXPECT_EQ(2, received);
         std::_Exit(HasFailure() ? 1 : 0);
       },
       ::testing::ExitedWithCode(0), "");
 }
 
-TEST(LogModuleDeathTest, GlobalLevelCanReopenAndCloseModuleLogs) {
+TEST(FileLogDeathTest, ProjectDefaultFollowsHigherGlobalLevel) {
   ::testing::FLAGS_gtest_death_test_style = "threadsafe";
   ASSERT_EXIT(
       {
-        setenv(kEnvModuleLevels, "gen_case=ERROR", 1);
+        unsetenv(kEnvModuleLevels);
+        unsetenv(kEnvMaxLogLevel);
+        auto gen_case_allows = [](Severity level) {
+          return LogEngine::shouldLogFile(level,
+                                          {"core/gen_case.cpp", 1, nullptr});
+        };
+        EXPECT_FALSE(LogEngine::shouldLog(Severity::kInfo));
+        EXPECT_TRUE(gen_case_allows(Severity::kInfo));
+        EXPECT_FALSE(gen_case_allows(Severity::kDebug1));
+        LogEngine::setMaxLogLevel(static_cast<int>(Severity::kDebug1));
+        EXPECT_TRUE(gen_case_allows(Severity::kDebug1));
+        std::_Exit(HasFailure() ? 1 : 0);
+      },
+      ::testing::ExitedWithCode(0), "");
+}
+
+TEST(FileLogDeathTest, GlobalLevelCanReopenAndCloseModuleLogs) {
+  ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+  ASSERT_EXIT(
+      {
+        setenv(kEnvModuleLevels, "log_core_test=ERROR", 1);
         int emitted = 0;
-        auto debug = [&] { LOG_DEBUG1(LogModule::GenCase, "{}", ++emitted); };
+        auto debug = [&] { LOG_DEBUG1("{}", ++emitted); };
         mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
-        LOG_INFO(LogModule::GenCase, "{}", ++emitted);
+        LOG_INFO("{}", ++emitted);
         debug();
         EXPECT_EQ(0, emitted);
         mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG1);
@@ -185,17 +188,17 @@ TEST(LogModuleDeathTest, GlobalLevelCanReopenAndCloseModuleLogs) {
       ::testing::ExitedWithCode(0), "");
 }
 
-TEST(LogModuleDeathTest, GlobalPassSkipsModuleConfiguration) {
+TEST(FileLogDeathTest, GlobalPassSkipsModuleConfiguration) {
   ::testing::FLAGS_gtest_death_test_style = "threadsafe";
   ASSERT_EXIT(
       {
-        setenv(kEnvModuleLevels, "gen_case=ERROR", 1);
+        setenv(kEnvModuleLevels, "log_core_test=ERROR", 1);
         mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG1);
         int emitted = 0;
-        auto debug = [&] { LOG_DEBUG1(LogModule::GenCase, "{}", ++emitted); };
+        auto debug = [&] { LOG_DEBUG1("{}", ++emitted); };
         debug();
         // 全局放行的调用不会初始化模块表，首次回退应读到新配置。
-        setenv(kEnvModuleLevels, "gen_case=DEBUG1", 1);
+        setenv(kEnvModuleLevels, "log_core_test=DEBUG1", 1);
         mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
         debug();
         std::_Exit(emitted == 2 ? 0 : 1);
@@ -203,7 +206,7 @@ TEST(LogModuleDeathTest, GlobalPassSkipsModuleConfiguration) {
       ::testing::ExitedWithCode(0), "");
 }
 
-TEST(LogModuleDeathTest, AutomaticFileModules) {
+TEST(FileLogDeathTest, AutomaticFileModules) {
   ::testing::FLAGS_gtest_death_test_style = "threadsafe";
   ASSERT_EXIT(
       {
@@ -220,7 +223,7 @@ TEST(LogModuleDeathTest, AutomaticFileModules) {
         auto debug = [&] { LOG_DEBUG1("source debug {}", ++args); };
         LOG_INFO("source info {}", ++args);
         debug();
-        LOG_INFO(LogModule::GenCase, "explicit {}", ++args);
+        mluOpSetGenCaseMode(3);  // gen_case=ERROR 过滤模式切换的 INFO。
         logFromHeaderForTest();
         mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG1);
         debug();
@@ -238,7 +241,7 @@ TEST(LogModuleDeathTest, AutomaticFileModules) {
       ::testing::ExitedWithCode(0), "");
 }
 
-TEST(LogModuleDeathTest, GenCaseCallbackCanChangeMode) {
+TEST(FileLogDeathTest, GenCaseCallbackCanChangeMode) {
   ::testing::FLAGS_gtest_death_test_style = "threadsafe";
   ASSERT_EXIT(
       {

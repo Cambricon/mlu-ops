@@ -46,29 +46,15 @@ BEGIN_LOG_NAMESPACE
 inline constexpr const char* kEnvMaxLogLevel = "MLUOP_LOG_MAX_LEVEL";
 inline constexpr const char* kEnvModuleLevels = "MLUOP_LOG_MODULE_LEVELS";
 
-// 新增模块只需在此登记一行：C++ ID、环境变量中的名称、项目默认等级。
-#define MLUOP_FOR_EACH_LOG_MODULE(MODULE) \
-  MODULE(Default, "", kError)             \
-  MODULE(GenCase, "gen_case", kInfo)
-
-#define MLUOP_LOG_MODULE_ID(id, name, level) id,
-enum class LogModule { MLUOP_FOR_EACH_LOG_MODULE(MLUOP_LOG_MODULE_ID) Count };
-#undef MLUOP_LOG_MODULE_ID
-
-// 引擎提供 Severity 类型。配置表和枚举由同一清单按相同顺序生成。
+// 仅列出有项目默认等级的文件名。
 template <typename Severity>
-constexpr auto projectLogModules() {
-  struct ModuleConfig {
-    LogModule id;
+constexpr auto projectFileLogDefaults() {
+  struct FileLevel {
     std::string_view name;
-    Severity default_level;
+    Severity level;
   };
-#define MLUOP_LOG_MODULE_CONFIG(id, name, level) \
-  ModuleConfig{LogModule::id, name, Severity::level},
-  return std::array{MLUOP_FOR_EACH_LOG_MODULE(MLUOP_LOG_MODULE_CONFIG)};
-#undef MLUOP_LOG_MODULE_CONFIG
+  return std::array{FileLevel{"gen_case", Severity::kInfo}};
 }
-#undef MLUOP_FOR_EACH_LOG_MODULE
 
 // 环境变量：是否只输出到屏幕（不落盘）。
 inline constexpr const char* kEnvOnlyShow = "MLUOP_LOG_ONLY_SHOW";

@@ -23,9 +23,7 @@
 #ifndef CORE_LOG_CORE_LOG_ENGINE_H_
 #define CORE_LOG_CORE_LOG_ENGINE_H_
 
-#include <array>
 #include <atomic>
-#include <cstddef>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -33,9 +31,6 @@
 #include <sstream>
 #include <string>
 #include <string_view>
-#include <tuple>
-#include <type_traits>
-#include <utility>
 
 #include "core/log_core/fmt_config.h"
 
@@ -174,16 +169,6 @@ class LogEngine {
     return severityEnabled(static_cast<int>(severity), maxLogLevel());
   }
 
-  static inline bool shouldLog(LogModule module, Severity severity) {
-    if (shouldLog(severity)) return true;
-    if (module == LogModule::Default) return false;
-    // 全局未放行时，才读取模块的补充阈值。
-    static const ModuleLevels levels = readModuleLevels();
-    const auto index = static_cast<std::size_t>(module);
-    return index < levels.size() &&
-           severityEnabled(static_cast<int>(severity), levels[index]);
-  }
-
   static bool fileModuleAllows(std::string_view file, Severity severity);
 
   static bool shouldLogFile(Severity severity, LogSite site) {
@@ -192,59 +177,20 @@ class LogEngine {
                            : fileModuleAllows(site.file, severity));
   }
 
-  // 带模块的日志在计算格式化参数前完成过滤。
-  template <typename First>
-  static bool moduleGate(const First& first, Severity severity) {
-    if constexpr (std::is_same_v<First, LogModule>) {
-      return shouldLog(first, severity);
-    }
-    return true;
-  }
-
   // 流式日志入口（LOG()/VLOG() 走这里）
   void Emit(Severity severity, const std::string &file, int line,
             const std::string &message);
 
-  // 函数式门控日志（LOG_* 系列走这里）：门控后把 fmt+args 直交 spdlog，由
-  // spdlog 内部 fmt 格式化 body（仅一次），head 由各 sink 的 pattern formatter
-  // 装配。 被过滤时不构造、不格式化、不输出。有回调时，body
-  // 格式化一次后回调（传原始 severity）并复用交 spdlog。
   template <typename... Args>
-  void EmitFmt(Severity severity, const char* file, int line, Args&&... args) {
-    EmitFmt(severity, LogSite{file, line, nullptr}, args...);
+  void EmitFmt(Severity severity, const char* file, int line,
+               fmt::string_view fmt, Args&&... args) {
+    EmitFmt(severity, LogSite{file, line, nullptr}, fmt, args...);
   }
 
   template <typename... Args>
   void EmitFmt(Severity severity, LogSite site, fmt::string_view fmt,
                Args&&... args) {
-    if (logEngineAlive() && shouldLogFile(severity, site)) {
-      writeFmt(severity, site, fmt, args...);
-    }
-  }
-
-  template <typename... Args>
-  void EmitFmt(Severity severity, LogSite site, LogModule module,
-               fmt::string_view fmt, Args&&... args) {
-    if (logEngineAlive() && shouldLog(module, severity)) {
-      writeFmt(severity, site, fmt, args...);
-    }
-  }
-
-  bool colorPrint() const;
-  void setColorPrint(bool color_print);
-
-  std::string logFile() const;
-  void setLogFile(const std::string& file_name);
-  void disableLogFile();
-
-  void setLogCallback(LogCallback callback);
-
-  static int parseMaxLogLevelValue(const std::string& value, int default_para);
-
- private:
-  template <typename... Args>
-  void writeFmt(Severity severity, LogSite site, fmt::string_view fmt,
-                Args&&... args) {
+    if (!logEngineAlive() || !shouldLogFile(severity, site)) return;
     const spdlog::source_loc loc{site.file, site.line, nullptr};
     const auto lvl = cvtSeverityToSpdlog(severity);
     LogCallback callback = callback_.load(std::memory_order_relaxed);
@@ -278,10 +224,18 @@ class LogEngine {
     logger_->log(loc, lvl, fmt, args...);
   }
 
-  using ModuleLevels =
-      std::array<int, static_cast<std::size_t>(LogModule::Count)>;
-  static ModuleLevels readModuleLevels();
+  bool colorPrint() const;
+  void setColorPrint(bool color_print);
 
+  std::string logFile() const;
+  void setLogFile(const std::string& file_name);
+  void disableLogFile();
+
+  void setLogCallback(LogCallback callback);
+
+  static int parseMaxLogLevelValue(const std::string& value, int default_para);
+
+ private:
   LogEngine();
   ~LogEngine();
 
@@ -305,33 +259,19 @@ END_LOG_NAMESPACE
     return allowed;                                         \
   })
 
-// 用 lambda 推导首参类型，兼容 C++17，推导时不求值。
-// 日志通过过滤后才在调用处计算格式串和参数，保留 __func__ 的含义。
-#define LOG_CORE_FMT(sev, first, ...)                                        \
-  ({                                                                         \
-    constexpr auto log_core_sev = ::LOG_CORE_NAMESPACE::Severity::sev;       \
-    const ::LOG_CORE_NAMESPACE::LogSite log_core_site{                       \
-        __FILE__, __LINE__, LOG_CORE_FILE_GATE(sev)};                        \
-    auto log_core_arg_type = [&] { return std::forward_as_tuple((first)); }; \
-    using LogCoreFirstArg =                                                  \
-        std::tuple_element_t<0, decltype(log_core_arg_type())>;              \
-    if constexpr (std::is_same_v<std::decay_t<LogCoreFirstArg>,              \
-                                 ::LOG_CORE_NAMESPACE::LogModule>) {         \
-      if (::LOG_CORE_NAMESPACE::logEngineAlive()) {                          \
-        const auto& log_core_module = (first);                               \
-        if (::LOG_CORE_NAMESPACE::LogEngine::moduleGate(log_core_module,     \
-                                                        log_core_sev)) {     \
-          ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitFmt(               \
-              log_core_sev, log_core_site, log_core_module, ##__VA_ARGS__);  \
-        }                                                                    \
-      }                                                                      \
-    } else if ((log_core_sev == ::LOG_CORE_NAMESPACE::Severity::kError ||    \
-                ::LOG_CORE_NAMESPACE::LogEngine::shouldLogFile(              \
-                    log_core_sev, log_core_site)) &&                         \
-               ::LOG_CORE_NAMESPACE::logEngineAlive()) {                     \
-      ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitFmt(                   \
-          log_core_sev, log_core_site, first, ##__VA_ARGS__);                \
-    }                                                                        \
+// 过滤通过后才在调用处计算格式串和参数。
+#define LOG_CORE_FMT(sev, ...)                                             \
+  ({                                                                       \
+    constexpr auto log_core_sev = ::LOG_CORE_NAMESPACE::Severity::sev;     \
+    const ::LOG_CORE_NAMESPACE::LogSite log_core_site{                     \
+        __FILE__, __LINE__, LOG_CORE_FILE_GATE(sev)};                      \
+    if ((log_core_sev == ::LOG_CORE_NAMESPACE::Severity::kError ||         \
+         ::LOG_CORE_NAMESPACE::LogEngine::shouldLogFile(log_core_sev,      \
+                                                        log_core_site)) && \
+        ::LOG_CORE_NAMESPACE::logEngineAlive()) {                          \
+      ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitFmt(                 \
+          log_core_sev, log_core_site, __VA_ARGS__);                       \
+    }                                                                      \
   })
 
 #endif  // CORE_LOG_CORE_LOG_ENGINE_H_

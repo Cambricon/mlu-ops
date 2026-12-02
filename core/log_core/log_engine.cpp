@@ -42,6 +42,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -69,16 +70,16 @@ int maxLogLevelFromEnv(const char* env_name, int default_para) {
   return LogEngine::parseMaxLogLevelValue(std::string(raw), default_para);
 }
 
-constexpr auto kLogModules = projectLogModules<Severity>();
+constexpr auto kFileLogDefaults = projectFileLogDefaults<Severity>();
 
 static_assert([] {
-  for (std::size_t i = 0; i < kLogModules.size(); ++i) {
+  for (std::size_t i = 0; i < kFileLogDefaults.size(); ++i) {
     for (std::size_t j = 0; j < i; ++j) {
-      if (kLogModules[i].name == kLogModules[j].name) return false;
+      if (kFileLogDefaults[i].name == kFileLogDefaults[j].name) return false;
     }
   }
   return true;
-}(), "Log module names in MLUOP_LOG_MODULE_LEVELS must be unique");
+}(), "Project file log defaults must have unique names");
 
 std::string_view trim(std::string_view value) {
   const auto begin = value.find_first_not_of(" \t\r\n");
@@ -90,10 +91,8 @@ using NamedLevels = std::map<std::string, int, std::less<>>;
 
 NamedLevels readNamedLevels() {
   NamedLevels levels;
-  for (const auto& module : kLogModules) {
-    if (!module.name.empty()) {
-      levels.emplace(module.name, static_cast<int>(module.default_level));
-    }
+  for (const auto& [name, level] : kFileLogDefaults) {
+    levels.emplace(name, static_cast<int>(level));
   }
   const char* env = std::getenv(kEnvModuleLevels);
   if (!env) return levels;
@@ -422,15 +421,6 @@ void LogEngine::disableLogFile() {
 void LogEngine::setLogCallback(LogCallback callback) {
   // 原子函数指针 store：零锁，与 EmitFmt/Emit 的 relaxed load 无数据竞争。
   callback_.store(callback, std::memory_order_relaxed);
-}
-
-LogEngine::ModuleLevels LogEngine::readModuleLevels() {
-  ModuleLevels levels{};
-  for (const auto& module : kLogModules) {
-    levels[static_cast<std::size_t>(module.id)] =
-        moduleLevelByName(module.name);
-  }
-  return levels;
 }
 
 bool LogEngine::fileModuleAllows(std::string_view file, Severity severity) {

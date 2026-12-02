@@ -100,9 +100,9 @@ MLUOP_LOG_MODULE_LEVELS
 #######################
 
 运行前可用逗号分隔的 ``模块名=等级`` 为指定模块设置阈值，等级取值与 :ref:`MLUOP_LOG_MAX_LEVEL` 相同。
-fmt 日志宏默认按调用点的文件名匹配模块，取最后一个目录分隔符之后、第一个点号之前的部分，区分大小写。
+fmt 日志宏按调用点的文件名匹配模块，取最后一个目录分隔符之后、第一个点号之前的部分，区分大小写。
 例如 ``core/gen_case.cpp`` 与 ``core/gen_case.h`` 都属于 ``gen_case``，定义在头文件中的日志按该头文件归类。
-任意源文件或头文件都可按名称配置。显式传入 ``LogModule`` 的调用使用指定模块。
+任意源文件或头文件都可直接按名称配置。
 gen_case 默认补充放行 INFO。全局阈值为 ERROR 时，以下配置让 gen_case 只输出 ERROR，同时允许 tensor 的 DEBUG1：
 
 .. code-block:: bash

@@ -14651,8 +14651,8 @@ typedef void (*MluOpLogCallback)(int level, const char *functionName, const char
  *
  * All modules emit messages allowed by the global level. A module may also
  * emit more verbose fmt messages according to its MLUOP_LOG_MODULE_LEVELS
- * entry or project default. The fmt macros use the source file stem unless
- * the caller explicitly supplies a module.
+ * entry or project default. The fmt macros derive the module name from the
+ * file where the macro expands.
  *
  * @param[in] level
  * The maximum log level.
