@@ -100,18 +100,15 @@ MLUOP_LOG_MODULE_LEVELS
 #######################
 
 运行前可用逗号分隔的 ``模块名=等级`` 为指定模块设置阈值，等级取值与 :ref:`MLUOP_LOG_MAX_LEVEL` 相同。
-fmt 日志宏按调用点的文件名匹配模块，取最后一个目录分隔符之后、第一个点号之前的部分，区分大小写。
-例如 ``core/gen_case.cpp`` 与 ``core/gen_case.h`` 都属于 ``gen_case``，定义在头文件中的日志按该头文件归类。
-任意源文件或头文件都可直接按名称配置。
-gen_case 默认补充放行 INFO。全局阈值为 ERROR 时，以下配置让 gen_case 只输出 ERROR，同时允许 tensor 的 DEBUG1：
+当前支持的模块名为 ``gen_case``，项目默认等级为 INFO。例如，全局阈值为 ERROR 时，以下配置让 gen_case 也只输出 ERROR：
 
 .. code-block:: bash
 
-   export MLUOP_LOG_MODULE_LEVELS='gen_case=ERROR,tensor=DEBUG1'
+   export MLUOP_LOG_MODULE_LEVELS='gen_case=ERROR'
 
 全局阈值先行判断，只有未被全局放行的日志才检查模块阈值。模块阈值取显式配置值，未设置时取项目默认值。
 例如，全局设为 DEBUG1 时，即使设置了 ``gen_case=ERROR``，gen_case 的 DEBUG1 仍会输出。
-``mluOpSetMaxLogLevel()`` 动态调整全局阈值，对所有模块生效。未配置且没有项目默认值的文件使用全局阈值。无效条目会被忽略，同一模块以最后一个有效值为准。
+``mluOpSetMaxLogLevel()`` 动态调整全局阈值，对所有模块生效。未知模块和无效条目会被忽略，同一模块以最后一个有效值为准。
 
 .. _MLUOP_MIN_VLOG_LEVEL:
 

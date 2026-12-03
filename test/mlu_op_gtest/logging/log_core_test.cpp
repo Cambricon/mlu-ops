@@ -36,7 +36,6 @@
 #include "core/gen_case.h"
 #include "core/logging.h"
 #include "gtest/gtest.h"
-#include "log_header_probe.h"
 
 namespace mluop {
 namespace log {
@@ -109,72 +108,69 @@ TEST(LogEngineTest, ParseMaxLogLevelValue) {
 }
 
 // 在独立进程中读取配置，避免测试顺序影响结果。
-TEST(FileLogDeathTest, FileThresholdAndLazyArguments) {
+TEST(LogModuleDeathTest, ExplicitThresholdAndLazyArguments) {
   ::testing::FLAGS_gtest_death_test_style = "threadsafe";
   ASSERT_EXIT(
       {
         setenv(kEnvModuleLevels,
-               "log_core_test=0, log_core_test = info ,log_core_test=invalid",
-               1);
+               "unknown=7,gen_case=0, gen_case = info ,gen_case=invalid", 1);
         LogEngine::setMaxLogLevel(0);
+        int module_calls = 0;
         int format_calls = 0;
         int arg_calls = 0;
+        auto module = [&] {
+          ++module_calls;
+          return LogModule::GenCase;
+        };
         auto format = [&] {
           ++format_calls;
           return "{}";
         };
-        static int received = 0;
         auto callback = [](int severity, const char*, const char* message) {
           const bool info = severity == static_cast<int>(Severity::kInfo) &&
                             std::string(message) == "1";
           const bool debug = severity == static_cast<int>(Severity::kDebug1) &&
                              std::string(message) == "2";
           if (!info && !debug) std::_Exit(2);
-          ++received;
+          std::fputs("received", stderr);
         };
         LogEngine::instance().setLogCallback(callback);
-        auto debug = [&] { LOG_DEBUG1(format(), ++arg_calls); };
-        debug();
         LOG_INFO(format(), ++arg_calls);
+        LOG_DEBUG1(module(), format(), ++arg_calls);
+        LOG_INFO(module(), format(), ++arg_calls);
         LogEngine::setMaxLogLevel(7);
-        debug();
-        EXPECT_EQ(2, format_calls);
-        EXPECT_EQ(2, arg_calls);
-        EXPECT_EQ(2, received);
-        std::_Exit(HasFailure() ? 1 : 0);
+        LOG_DEBUG1(module(), format(), ++arg_calls);
+        std::_Exit(
+            module_calls == 3 && format_calls == 2 && arg_calls == 2 ? 0 : 1);
       },
-      ::testing::ExitedWithCode(0), "");
+      ::testing::ExitedWithCode(0), "received");
 }
 
-TEST(FileLogDeathTest, ProjectDefaultFollowsHigherGlobalLevel) {
+TEST(LogModuleDeathTest, ProjectDefaultFollowsHigherGlobalLevel) {
   ::testing::FLAGS_gtest_death_test_style = "threadsafe";
   ASSERT_EXIT(
       {
         unsetenv(kEnvModuleLevels);
         unsetenv(kEnvMaxLogLevel);
-        auto gen_case_allows = [](Severity level) {
-          return LogEngine::shouldLogFile(level,
-                                          {"core/gen_case.cpp", 1, nullptr});
-        };
         EXPECT_FALSE(LogEngine::shouldLog(Severity::kInfo));
-        EXPECT_TRUE(gen_case_allows(Severity::kInfo));
-        EXPECT_FALSE(gen_case_allows(Severity::kDebug1));
+        EXPECT_TRUE(LogEngine::shouldLog(LogModule::GenCase, Severity::kInfo));
+        EXPECT_FALSE(LogEngine::shouldLog(LogModule::GenCase, Severity::kDebug1));
         LogEngine::setMaxLogLevel(static_cast<int>(Severity::kDebug1));
-        EXPECT_TRUE(gen_case_allows(Severity::kDebug1));
+        EXPECT_TRUE(LogEngine::shouldLog(LogModule::GenCase, Severity::kDebug1));
         std::_Exit(HasFailure() ? 1 : 0);
       },
       ::testing::ExitedWithCode(0), "");
 }
 
-TEST(FileLogDeathTest, GlobalLevelCanReopenAndCloseModuleLogs) {
+TEST(LogModuleDeathTest, GlobalLevelCanReopenAndCloseModuleLogs) {
   ::testing::FLAGS_gtest_death_test_style = "threadsafe";
   ASSERT_EXIT(
       {
-        setenv(kEnvModuleLevels, "log_core_test=ERROR", 1);
+        setenv(kEnvModuleLevels, "gen_case=ERROR", 1);
         int emitted = 0;
-        auto debug = [&] { LOG_DEBUG1("{}", ++emitted); };
+        auto debug = [&] { LOG_DEBUG1(LogModule::GenCase, "{}", ++emitted); };
         mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
-        LOG_INFO("{}", ++emitted);
+        LOG_INFO(LogModule::GenCase, "{}", ++emitted);
         debug();
         EXPECT_EQ(0, emitted);
         mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG1);
@@ -188,17 +184,17 @@ TEST(FileLogDeathTest, GlobalLevelCanReopenAndCloseModuleLogs) {
       ::testing::ExitedWithCode(0), "");
 }
 
-TEST(FileLogDeathTest, GlobalPassSkipsModuleConfiguration) {
+TEST(LogModuleDeathTest, GlobalPassSkipsModuleConfiguration) {
   ::testing::FLAGS_gtest_death_test_style = "threadsafe";
   ASSERT_EXIT(
       {
-        setenv(kEnvModuleLevels, "log_core_test=ERROR", 1);
+        setenv(kEnvModuleLevels, "gen_case=ERROR", 1);
         mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG1);
         int emitted = 0;
-        auto debug = [&] { LOG_DEBUG1("{}", ++emitted); };
+        auto debug = [&] { LOG_DEBUG1(LogModule::GenCase, "{}", ++emitted); };
         debug();
         // 全局放行的调用不会初始化模块表，首次回退应读到新配置。
-        setenv(kEnvModuleLevels, "log_core_test=DEBUG1", 1);
+        setenv(kEnvModuleLevels, "gen_case=DEBUG1", 1);
         mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
         debug();
         std::_Exit(emitted == 2 ? 0 : 1);
@@ -206,42 +202,7 @@ TEST(FileLogDeathTest, GlobalPassSkipsModuleConfiguration) {
       ::testing::ExitedWithCode(0), "");
 }
 
-TEST(FileLogDeathTest, AutomaticFileModules) {
-  ::testing::FLAGS_gtest_death_test_style = "threadsafe";
-  ASSERT_EXIT(
-      {
-        setenv(kEnvModuleLevels,
-               "log_core_test=ERROR,log_core_test=INFO,log_core_test=bad,"
-               "log_header_probe=DEBUG1,gen_case=ERROR",
-               1);
-        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
-        static std::string received;
-        mluOpSetLogCallback([](int, const char*, const char* body) {
-          received += std::string(body) + "|";
-        });
-        int args = 0;
-        auto debug = [&] { LOG_DEBUG1("source debug {}", ++args); };
-        LOG_INFO("source info {}", ++args);
-        debug();
-        mluOpSetGenCaseMode(3);  // gen_case=ERROR 过滤模式切换的 INFO。
-        logFromHeaderForTest();
-        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG1);
-        debug();
-        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
-        debug();
-        EXPECT_EQ(2, args);
-        EXPECT_EQ("source info 1|header fmt|source debug 2|", received);
-        EXPECT_TRUE(LogEngine::fileModuleAllows("a/log_core_test.part.cpp",
-                                                Severity::kInfo));
-        EXPECT_TRUE(LogEngine::fileModuleAllows("dir\\log_header_probe.h",
-                                                Severity::kDebug1));
-        EXPECT_FALSE(LogEngine::fileModuleAllows("other.cpp", Severity::kInfo));
-        std::_Exit(HasFailure() ? 1 : 0);
-      },
-      ::testing::ExitedWithCode(0), "");
-}
-
-TEST(FileLogDeathTest, GenCaseCallbackCanChangeMode) {
+TEST(LogModuleDeathTest, GenCaseCallbackCanChangeMode) {
   ::testing::FLAGS_gtest_death_test_style = "threadsafe";
   ASSERT_EXIT(
       {
