@@ -27,11 +27,12 @@
 // parseMaxLogLevelValue，验证纯逻辑：枚举取值、MAX 阈值过滤、环境变量值解析、
 // set/get 往返、越界钳制，以及回调 functionName（暂固定传空指针，见 §12.17）。
 //
+#include <unistd.h>
+
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
-#include <unistd.h>
 
 #include "core/gen_case.h"
 #include "core/logging.h"
@@ -154,9 +155,11 @@ TEST(LogModuleDeathTest, ProjectDefaultFollowsHigherGlobalLevel) {
         unsetenv(kEnvMaxLogLevel);
         EXPECT_FALSE(LogEngine::shouldLog(Severity::kInfo));
         EXPECT_TRUE(LogEngine::shouldLog(LogModule::GenCase, Severity::kInfo));
-        EXPECT_FALSE(LogEngine::shouldLog(LogModule::GenCase, Severity::kDebug1));
+        EXPECT_FALSE(
+            LogEngine::shouldLog(LogModule::GenCase, Severity::kDebug1));
         LogEngine::setMaxLogLevel(static_cast<int>(Severity::kDebug1));
-        EXPECT_TRUE(LogEngine::shouldLog(LogModule::GenCase, Severity::kDebug1));
+        EXPECT_TRUE(
+            LogEngine::shouldLog(LogModule::GenCase, Severity::kDebug1));
         std::_Exit(HasFailure() ? 1 : 0);
       },
       ::testing::ExitedWithCode(0), "");
