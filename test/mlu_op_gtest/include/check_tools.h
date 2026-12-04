@@ -30,27 +30,25 @@
 #define unlikely(x) __builtin_expect(!!(x), 0)
 
 namespace {  // NOLINT
-std::string GtestFormat() { return ""; }
+std::string fmt() { return ""; }
 template <typename lhs, typename... T>
-std::string GtestFormat(lhs first, T... args) {
+std::string fmt(lhs first, T... args) {
   std::ostringstream oss;
-  oss << first << GtestFormat(args...);
+  oss << first << fmt(args...);
   return oss.str();
 }
 }  // namespace
 
-#define GTEST_CHECK(condition, ...)                                  \
-  if (unlikely(!(condition))) {                                      \
-    ADD_FAILURE() << GtestFormat("Check failed: ", #condition, ". ", \
-                                 ##__VA_ARGS__);                     \
-    throw std::invalid_argument(std::string(__FILE__) + " +" +       \
-                                std::to_string(__LINE__));           \
+#define GTEST_CHECK(condition, ...)                                          \
+  if (unlikely(!(condition))) {                                              \
+    ADD_FAILURE() << fmt("Check failed: ", #condition, ". ", ##__VA_ARGS__); \
+    throw std::invalid_argument(std::string(__FILE__) + " +" +               \
+                                std::to_string(__LINE__));                   \
   }
 
-#define GTEST_WARNING(condition, ...)                \
-  if (unlikely(!(condition))) {                      \
-    LOG(WARNING) << "Check failed: " #condition ". " \
-                 << GtestFormat(__VA_ARGS__);        \
+#define GTEST_WARNING(condition, ...)                                     \
+  if (unlikely(!(condition))) {                                           \
+    LOG(WARNING) << "Check failed: " #condition ". " << fmt(__VA_ARGS__); \
   }
 
 #endif  // TEST_MLU_OP_GTEST_INCLUDE_CHECK_TOOLS_H_
