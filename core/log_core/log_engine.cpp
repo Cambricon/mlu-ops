@@ -51,6 +51,7 @@
 #include <mutex>  // NOLINT(build/c++11)
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "core/tool.h"
@@ -65,6 +66,23 @@ int maxLogLevelFromEnv(const char* env_name, int default_para) {
     return default_para;
   }
   return LogEngine::parseMaxLogLevelValue(std::string(raw), default_para);
+}
+
+constexpr auto kLogModules = projectLogModules<Severity>();
+
+static_assert([] {
+  for (std::size_t i = 0; i < kLogModules.size(); ++i) {
+    for (std::size_t j = 0; j < i; ++j) {
+      if (kLogModules[i].name == kLogModules[j].name) return false;
+    }
+  }
+  return true;
+}(), "Log module names in MLUOP_LOG_MODULE_LEVELS must be unique");
+
+std::string_view trim(std::string_view value) {
+  const auto begin = value.find_first_not_of(" \t\r\n");
+  if (begin == std::string_view::npos) return {};
+  return value.substr(begin, value.find_last_not_of(" \t\r\n") - begin + 1);
 }
 
 bool isPrintToScreen() { return isatty(fileno(stdout)); }
@@ -354,6 +372,34 @@ void LogEngine::disableLogFile() {
 void LogEngine::setLogCallback(LogCallback callback) {
   // 原子函数指针 store：零锁，与 EmitFmt/Emit 的 relaxed load 无数据竞争。
   callback_.store(callback, std::memory_order_relaxed);
+}
+
+LogEngine::ModuleLevels LogEngine::readModuleLevels() {
+  ModuleLevels levels{};
+  for (const auto& module : kLogModules) {
+    levels[static_cast<std::size_t>(module.id)] =
+        static_cast<int>(module.default_level);
+  }
+  const char* env = std::getenv(kEnvModuleLevels);
+  if (!env) return levels;
+
+  std::istringstream entries(env);
+  std::string entry;
+  while (std::getline(entries, entry, ',')) {
+    const auto equal = entry.find('=');
+    if (equal == std::string::npos) continue;
+    const std::string_view item(entry);
+    const auto name = trim(item.substr(0, equal));
+    for (const auto& module : kLogModules) {
+      if (module.id != LogModule::Default && name == module.name) {
+        auto& level = levels[static_cast<std::size_t>(module.id)];
+        level = LogEngine::parseMaxLogLevelValue(
+            std::string(trim(item.substr(equal + 1))), level);
+        break;
+      }
+    }
+  }
+  return levels;
 }
 
 int LogEngine::parseMaxLogLevelValue(const std::string& value,
