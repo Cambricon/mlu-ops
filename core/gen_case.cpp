@@ -597,7 +597,7 @@ void PbNode::dumpDataFile(std::string file_name, std::string folder_name,
 
 void PbNode::debugTensorAddress() {
   LOG_DEBUG1(LogModule::GenCase, "[gen_case_debug_address] [file_name: {}] {}",
-             file_name, [this] {
+             file_name, [this]() -> std::string {
                std::ostringstream addresses;
                for (const auto &tensor : tensors) {
                  addresses << tensor.id << ": " << tensor.device_ptr << ", ";
