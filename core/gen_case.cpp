@@ -596,16 +596,14 @@ void PbNode::dumpDataFile(std::string file_name, std::string folder_name,
 }
 
 void PbNode::debugTensorAddress() {
-  if (VLOG_IS_ON(1)) {
-    std::ostringstream fmt_oss;
-    fmt_oss << "[gen_case_debug_address] ";
-    fmt_oss << "[file_name: " << this->file_name << "]"
-            << " ";
-    for (const auto &tensor : tensors) {
-      fmt_oss << tensor.id << ": " << tensor.device_ptr << ", ";
-    }
-    LOG_INFO(LogModule::GenCase, "{}", fmt_oss.str());
-  }
+  LOG_DEBUG1(LogModule::GenCase, "[gen_case_debug_address] [file_name: {}] {}",
+             file_name, [this] {
+               std::ostringstream addresses;
+               for (const auto &tensor : tensors) {
+                 addresses << tensor.id << ": " << tensor.device_ptr << ", ";
+               }
+               return addresses.str();
+             }());
 }
 
 // when to get here?
