@@ -3,6 +3,14 @@ Update History
 
 This section lists contents that were made for each product release.
 
+* V1.15.1
+
+  **Date:** December 7, 2026
+
+  **Changes:**
+
+  - None.
+
 * V1.15.0
 
   **Date:** November 20, 2026
