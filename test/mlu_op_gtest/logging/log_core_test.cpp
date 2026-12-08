@@ -33,6 +33,8 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "core/gen_case.h"
 #include "core/logging.h"
@@ -109,6 +111,40 @@ TEST(LogEngineTest, ParseMaxLogLevelValue) {
 }
 
 // 在独立进程中读取配置，避免测试顺序影响结果。
+TEST(LogModuleDeathTest, ErrorSkipsGlobalAndModuleConfiguration) {
+  ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+  using Record = std::pair<Severity, std::string>;
+  const std::vector<Record> expected = {
+      {Severity::kError, "plain 1"},
+      {Severity::kError, "tagged 2"},
+      {Severity::kDebug1, "global 3"},
+      {Severity::kDebug2, "module 4"},
+  };
+  ASSERT_EXIT(
+      {
+        setenv(kEnvMaxLogLevel, "ERROR", 1);
+        setenv(kEnvModuleLevels, "gen_case=ERROR", 1);
+        static std::vector<Record> received;
+        LogEngine::instance().setLogCallback(
+            [](int severity, const char *, const char *body) {
+              received.emplace_back(static_cast<Severity>(severity), body);
+            });
+        int args = 0;
+        LOG_ERROR("plain {}", ++args);
+        LOG_ERROR(LogModule::GenCase, "tagged {}", ++args);
+
+        // 首次需要过滤时，应读到 ERROR 输出之后设置的阈值。
+        setenv(kEnvMaxLogLevel, "DEBUG1", 1);
+        setenv(kEnvModuleLevels, "gen_case=DEBUG2", 1);
+        LOG_DEBUG1("global {}", ++args);
+        LOG_DEBUG2(LogModule::GenCase, "module {}", ++args);
+        EXPECT_EQ(4, args);
+        EXPECT_EQ(expected, received);
+        std::_Exit(HasFailure() ? 1 : 0);
+      },
+      ::testing::ExitedWithCode(0), "");
+}
+
 TEST(LogModuleDeathTest, ExplicitThresholdAndLazyArguments) {
   ::testing::FLAGS_gtest_death_test_style = "threadsafe";
   ASSERT_EXIT(
@@ -116,13 +152,8 @@ TEST(LogModuleDeathTest, ExplicitThresholdAndLazyArguments) {
         setenv(kEnvModuleLevels,
                "unknown=7,gen_case=0, gen_case = info ,gen_case=invalid", 1);
         LogEngine::setMaxLogLevel(0);
-        int module_calls = 0;
         int format_calls = 0;
         int arg_calls = 0;
-        auto module = [&] {
-          ++module_calls;
-          return LogModule::GenCase;
-        };
         auto format = [&] {
           ++format_calls;
           return "{}";
@@ -137,12 +168,11 @@ TEST(LogModuleDeathTest, ExplicitThresholdAndLazyArguments) {
         };
         LogEngine::instance().setLogCallback(callback);
         LOG_INFO(format(), ++arg_calls);
-        LOG_DEBUG1(module(), format(), ++arg_calls);
-        LOG_INFO(module(), format(), ++arg_calls);
+        LOG_DEBUG1(LogModule::GenCase, format(), ++arg_calls);
+        LOG_INFO(LogModule::GenCase, format(), ++arg_calls);
         LogEngine::setMaxLogLevel(7);
-        LOG_DEBUG1(module(), format(), ++arg_calls);
-        std::_Exit(
-            module_calls == 3 && format_calls == 2 && arg_calls == 2 ? 0 : 1);
+        LOG_DEBUG1(LogModule::GenCase, format(), ++arg_calls);
+        std::_Exit(format_calls == 2 && arg_calls == 2 ? 0 : 1);
       },
       ::testing::ExitedWithCode(0), "received");
 }

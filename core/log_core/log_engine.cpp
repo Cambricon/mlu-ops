@@ -60,14 +60,6 @@ BEGIN_LOG_NAMESPACE
 
 namespace {
 
-int maxLogLevelFromEnv(const char* env_name, int default_para) {
-  const char* raw = std::getenv(env_name);
-  if (raw == nullptr) {
-    return default_para;
-  }
-  return LogEngine::parseMaxLogLevelValue(std::string(raw), default_para);
-}
-
 constexpr auto kLogModules = projectLogModules<Severity>();
 
 static_assert([] {
@@ -372,6 +364,26 @@ void LogEngine::disableLogFile() {
 void LogEngine::setLogCallback(LogCallback callback) {
   // 原子函数指针 store：零锁，与 EmitFmt/Emit 的 relaxed load 无数据竞争。
   callback_.store(callback, std::memory_order_relaxed);
+}
+
+int LogEngine::initGlobalFromEnv() {
+  const char* env = std::getenv(kEnvMaxLogLevel);
+  const int initial = env ? parseMaxLogLevelValue(env, 0) : 0;
+  int expected = kMaxLogLevelUnset;
+  // 仅在等级仍未初始化时写入。若其他线程已设置等级，CAS 会将该值写回 expected。
+  if (g_max_log_level.compare_exchange_strong(expected, initial,
+                                              std::memory_order_relaxed)) {
+    return initial;
+  }
+  return expected;
+}
+
+LogEngine::ModuleLevels LogEngine::initModuleLevels() {
+  auto levels = readModuleLevels();
+  for (std::size_t i = 0; i < levels.size(); ++i) {
+    g_module_ceiling[i].level.store(levels[i], std::memory_order_relaxed);
+  }
+  return levels;
 }
 
 LogEngine::ModuleLevels LogEngine::readModuleLevels() {

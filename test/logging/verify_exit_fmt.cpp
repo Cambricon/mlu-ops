@@ -28,13 +28,17 @@
 // 通过标准：exit==0 且 stdout 无 "exit-period"。未修复时 instance()
 // 返回悬垂引用 → UB（可能崩溃 exit!=0，或悬垂调用碰巧跑出 "exit-period"）。
 #include <cstdio>
+#include <cstdlib>
 
 #include "core/logging.h"
 
 struct EarlyLogger {
   ~EarlyLogger() {
-    // LogEngine 已析构（flag=0）：下面三条都应被宏层 logEngineAlive() 拦下。
-    LOG_ERROR("exit-period ERROR");
+    // 引擎已析构，两种 ERROR 调用都应跳过参数求值。
+    int args = 0;
+    LOG_ERROR("exit-period ERROR {}", ++args);
+    LOG_ERROR(mluop::log::LogModule::GenCase, "exit-period ERROR {}", ++args);
+    if (args != 0) std::abort();
     LOG_INFO("exit-period INFO");
     LOG_DEBUG1("exit-period DEBUG1 {}", 1);
   }

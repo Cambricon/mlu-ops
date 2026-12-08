@@ -69,7 +69,7 @@
 #define LOG_INFO(...) MLUOP_LOG_FMT(kInfo, __VA_ARGS__)
 #define LOG_WARNING(...) MLUOP_LOG_FMT(kWarning, __VA_ARGS__)
 #define LOG_APICALL(...) MLUOP_LOG_FMT(kCnpapi, __VA_ARGS__)
-#define LOG_ERROR(...) MLUOP_LOG_FMT(kError, __VA_ARGS__)
+#define LOG_ERROR(...) LOG_CORE_ERROR_FMT(__VA_ARGS__)
 
 #define TOKENPASTE(x, y, z) x##y##z
 #define TOKENPASTE2(x, y, z) TOKENPASTE(x, y, z)
