@@ -14649,9 +14649,10 @@ typedef void (*MluOpLogCallback)(int level, const char *functionName, const char
 /*!
  * @brief Sets the global maximum log level.
  *
- * All modules emit messages allowed by the global level. A module may also
- * emit more verbose messages according to its MLUOP_LOG_MODULE_LEVELS entry
- * or, when that entry is absent, its project default.
+ * All modules can emit messages allowed by the global level. A module can
+ * also emit more verbose messages up to its module level.
+ * For module defaults and configuration, see the MLUOP_LOG_MODULE_LEVELS
+ * section of the "Cambricon MLU-OPS User Guide".
  *
  * @param[in] level
  * The maximum log level.
