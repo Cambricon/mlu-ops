@@ -347,9 +347,8 @@ END_LOG_NAMESPACE
     constexpr auto log_core_sev = ::LOG_CORE_NAMESPACE::Severity::sev;       \
     LOG_CORE_CHECK_MODULE_ARG(first);                                        \
     if constexpr (log_core_has_module) {                                     \
-      if ((log_core_sev < ::LOG_CORE_NAMESPACE::Severity::kDebug1 ||         \
-           LOG_PREDICT_FALSE(::LOG_CORE_NAMESPACE::LogEngine::mayPass(       \
-               (first), log_core_sev))) &&                                   \
+      if (LOG_PREDICT_FALSE(::LOG_CORE_NAMESPACE::LogEngine::mayPass(        \
+              (first), log_core_sev)) &&                                     \
           ::LOG_CORE_NAMESPACE::logEngineAlive()) {                          \
         const auto& log_core_module = (first);                               \
         if (::LOG_CORE_NAMESPACE::LogEngine::moduleGate(log_core_module,     \
