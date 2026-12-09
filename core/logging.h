@@ -61,36 +61,15 @@
                          mluop::log::Severity::SEV_##severity) \
       .stream()
 
-// shouldLog 先短路：过滤路径不查 alive；alive 仅挡退出期对已析构单例的输出。
-#define LOG_GATED_UNLIKELY(sev, fmt_str, ...)                                 \
-  (MLUOP_PREDICT_FALSE(                                                       \
-       mluop::log::LogEngine::shouldLog(mluop::log::Severity::sev)) &&        \
-           MLUOP_PREDICT_TRUE(mluop::log::logEngineAlive())                   \
-       ? mluop::log::LogEngine::instance().EmitFmt(mluop::log::Severity::sev, \
-                                                   __FILE__, __LINE__,        \
-                                                   fmt_str, ##__VA_ARGS__)    \
-       : (void)0)
-
-#define LOG_DEBUG1(fmt_str, ...) \
-  LOG_GATED_UNLIKELY(kDebug1, fmt_str, ##__VA_ARGS__)
-#define LOG_DEBUG2(fmt_str, ...) \
-  LOG_GATED_UNLIKELY(kDebug2, fmt_str, ##__VA_ARGS__)
-#define LOG_DEBUG3(fmt_str, ...) \
-  LOG_GATED_UNLIKELY(kDebug3, fmt_str, ##__VA_ARGS__)
-#define LOG_DEBUG4(fmt_str, ...) \
-  LOG_GATED_UNLIKELY(kDebug4, fmt_str, ##__VA_ARGS__)
-#define LOG_INFO(fmt_str, ...) LOG_GATED_UNLIKELY(kInfo, fmt_str, ##__VA_ARGS__)
-#define LOG_WARNING(fmt_str, ...) \
-  LOG_GATED_UNLIKELY(kWarning, fmt_str, ##__VA_ARGS__)
-#define LOG_APICALL(fmt_str, ...) \
-  LOG_GATED_UNLIKELY(kCnpapi, fmt_str, ##__VA_ARGS__)
-
-#define LOG_ERROR(fmt_str, ...)                                         \
-  (MLUOP_PREDICT_TRUE(mluop::log::logEngineAlive())                     \
-       ? mluop::log::LogEngine::instance().EmitFmt(                     \
-             mluop::log::Severity::kError, __FILE__, __LINE__, fmt_str, \
-             ##__VA_ARGS__)                                             \
-       : (void)0)
+#define MLUOP_LOG_FMT LOG_CORE_FMT
+#define LOG_DEBUG1(...) MLUOP_LOG_FMT(kDebug1, __VA_ARGS__)
+#define LOG_DEBUG2(...) MLUOP_LOG_FMT(kDebug2, __VA_ARGS__)
+#define LOG_DEBUG3(...) MLUOP_LOG_FMT(kDebug3, __VA_ARGS__)
+#define LOG_DEBUG4(...) MLUOP_LOG_FMT(kDebug4, __VA_ARGS__)
+#define LOG_INFO(...) MLUOP_LOG_FMT(kInfo, __VA_ARGS__)
+#define LOG_WARNING(...) MLUOP_LOG_FMT(kWarning, __VA_ARGS__)
+#define LOG_APICALL(...) MLUOP_LOG_FMT(kCnpapi, __VA_ARGS__)
+#define LOG_ERROR(...) LOG_CORE_ERROR_FMT(__VA_ARGS__)
 
 #define TOKENPASTE(x, y, z) x##y##z
 #define TOKENPASTE2(x, y, z) TOKENPASTE(x, y, z)

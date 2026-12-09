@@ -16,9 +16,9 @@ API日志
 
    这些宏会根据日志等级进行过滤；日志被过滤时不会执行格式化。
 
-2. 在运行 Cambricon MLU-OPS 算子前，设置 :ref:`MLUOP_LOG_MAX_LEVEL` 环境变量指定允许输出的最高日志级别。日志级别满足 ``severity <= max_level`` 时输出；例如设置为 ``WARNING`` 时输出 ERROR 和 WARNING，不输出 INFO 和 DEBUG 日志。
+2. 在运行 Cambricon MLU-OPS 算子前，可通过 :ref:`MLUOP_LOG_MAX_LEVEL` 设置全局日志阈值。例如，全局设为 ``WARNING`` 时，所有模块都可以输出 ERROR 和 WARNING。gen_case 模块默认还可以输出 INFO，可通过 :ref:`MLUOP_LOG_MODULE_LEVELS` 调整。
 
-   例如，设置 ``MLUOP_LOG_MAX_LEVEL=WARNING`` 后，下面的日志会输出 ERROR 和 WARNING，不会输出 INFO：
+   下面的调用均未指定模块。全局设为 ``WARNING`` 时，只输出其中的 WARNING 和 ERROR：
 
    ::
 
