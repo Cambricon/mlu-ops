@@ -18,7 +18,7 @@ API日志
 
 2. 在运行 Cambricon MLU-OPS 算子前，可通过 :ref:`MLUOP_LOG_MAX_LEVEL` 设置全局日志阈值。例如，全局设为 ``WARNING`` 时，所有模块都可以输出 ERROR 和 WARNING。此外，gen_case 模块默认还会输出 ``INFO`` 日志，该行为可通过 :ref:`MLUOP_LOG_MODULE_LEVELS` 进行调整。
 
-   下面的调用均未指定模块。全局设为 ``WARNING`` 时，只输出其中的 WARNING 和 ERROR：
+   以下调用均未指定模块。全局设为 ``WARNING`` 时，只输出 WARNING 和 ERROR 级别的日志：
 
    ::
 
