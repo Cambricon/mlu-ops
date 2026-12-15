@@ -23,13 +23,17 @@
 #ifndef CORE_LOG_CORE_LOG_ENGINE_H_
 #define CORE_LOG_CORE_LOG_ENGINE_H_
 
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <memory>
 #include <sstream>
 #include <string>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include "core/log_core/fmt_config.h"
@@ -77,8 +81,7 @@ constexpr bool severityEnabled(int severity, int max_level) {
   return severity <= max_level;
 }
 
-// 全局日志阈值。sentinel -1 表示尚未从 env 初始化；LogEngine 构造时仅在仍是
-// sentinel 时才从 env 设置，避免覆盖构造前 mluOpSetMaxLogLevel 已设的值。
+// -1 表示全局阈值尚未设置，maxLogLevel() 首次读取时从环境变量初始化。
 inline constexpr int kMaxLogLevelUnset = -1;
 inline std::atomic<int> g_max_log_level{kMaxLogLevelUnset};
 
@@ -113,6 +116,13 @@ inline bool logEngineAlive() {
 using LogCallback = void (*)(int severity, const char *function_name,
                              const char *message);
 
+// 首次读取模块配置前，快速检查允许所有等级进入完整判断。
+struct ModuleGateCeiling {
+  std::atomic<int> level{kMaxSeverity};
+};
+inline std::array<ModuleGateCeiling, static_cast<std::size_t>(LogModule::Count)>
+    g_module_ceiling{};
+
 class LogMessage {
  public:
   LogMessage(std::string file, int line, Severity severity);
@@ -134,20 +144,12 @@ class LogEngine {
   LogEngine(const LogEngine &) = delete;
   LogEngine &operator=(const LogEngine &) = delete;
 
-  static inline void initMaxLogLevel() {
-    if (LOG_PREDICT_TRUE(g_max_log_level.load(std::memory_order_relaxed) !=
-                         kMaxLogLevelUnset)) {
-      return;
-    }
-    const char *env_raw_ptr = std::getenv(kEnvMaxLogLevel);
-    int level =
-        env_raw_ptr ? parseMaxLogLevelValue(std::string(env_raw_ptr), 0) : 0;
-    g_max_log_level.store(level, std::memory_order_relaxed);
-  }
-
   static inline int maxLogLevel() {
-    [[maybe_unused]] static bool inited = (initMaxLogLevel(), true);
-    return g_max_log_level.load(std::memory_order_relaxed);
+    const int level = g_max_log_level.load(std::memory_order_relaxed);
+    if (LOG_PREDICT_FALSE(level == kMaxLogLevelUnset)) {
+      return initGlobalFromEnv();
+    }
+    return level;
   }
 
   static inline void setMaxLogLevel(int level) {
@@ -163,24 +165,97 @@ class LogEngine {
     return severityEnabled(static_cast<int>(severity), maxLogLevel());
   }
 
+  static inline bool shouldLog(LogModule module, Severity severity) {
+    if (shouldLog(severity)) return true;
+    if (module == LogModule::Default) return false;
+    // 全局未放行时，才读取模块的补充阈值。
+    static const ModuleLevels levels = initModuleLevels();
+    const auto index = static_cast<std::size_t>(module);
+    return index < levels.size() &&
+           severityEnabled(static_cast<int>(severity), levels[index]);
+  }
+
+  // -1 表示全局阈值尚未初始化，转为无符号后会进入完整判断。
+  static inline bool globalMayPass(Severity severity) {
+    const int level = g_max_log_level.load(std::memory_order_relaxed);
+    return static_cast<unsigned>(severity) <= static_cast<unsigned>(level);
+  }
+
+  template <typename First>
+  static inline bool mayPass(const First& first, Severity severity) {
+    if constexpr (std::is_same_v<First, LogModule>) {
+      if (globalMayPass(severity)) return true;
+      const auto i = static_cast<std::size_t>(first);
+      if (i >= g_module_ceiling.size()) return true;
+      return static_cast<int>(severity) <=
+             g_module_ceiling[i].level.load(std::memory_order_relaxed);
+    }
+    return true;
+  }
+
+  // 带模块的日志在计算格式化参数前完成过滤。
+  template <typename First>
+  static bool moduleGate(const First& first, Severity severity) {
+    if constexpr (std::is_same_v<First, LogModule>) {
+      return shouldLog(first, severity);
+    }
+    return true;
+  }
+
   // 流式日志入口（LOG()/VLOG() 走这里）
   void Emit(Severity severity, const std::string &file, int line,
             const std::string &message);
 
-  // 函数式门控日志（LOG_* 系列走这里）：门控后把 fmt+args 直交 spdlog，由
-  // spdlog 内部 fmt 格式化 body（仅一次），head 由各 sink 的 pattern formatter
-  // 装配。 被过滤时不构造、不格式化、不输出。有回调时，body
-  // 格式化一次后回调（传原始 severity）并复用交 spdlog。
+  // 普通 fmt 日志按全局和模块阈值过滤。
   template <typename... Args>
   void EmitFmt(Severity severity, const char *file, int line,
                fmt::string_view fmt, Args &&...args) {
+    EmitFmt(severity, file, line, LogModule::Default, fmt, args...);
+  }
+
+  template <typename... Args>
+  [[gnu::noinline]]
+  void EmitFmt(Severity severity, const char* file, int line, LogModule module,
+               fmt::string_view fmt, Args&&... args) {
     // 引擎已析构（退出期）时不发射，避免访问已销毁单例成员。
     if (LOG_PREDICT_FALSE(!logEngineAlive())) {
       return;
     }
-    if (!LogEngine::shouldLog(severity)) {
+    if (!shouldLog(module, severity)) {
       return;
     }
+    WriteFmt(severity, file, line, fmt, args...);
+  }
+
+  // ERROR 支持模块标签，直接输出。
+  template <typename... Args>
+  void EmitErrorFmt(const char* file, int line, fmt::string_view fmt,
+                    Args&&... args) {
+    if (LOG_PREDICT_FALSE(!logEngineAlive())) return;
+    WriteFmt(Severity::kError, file, line, fmt, args...);
+  }
+
+  template <typename... Args>
+  void EmitErrorFmt(const char* file, int line, LogModule, fmt::string_view fmt,
+                    Args&&... args) {
+    EmitErrorFmt(file, line, fmt, args...);
+  }
+
+  bool colorPrint() const;
+  void setColorPrint(bool color_print);
+
+  std::string logFile() const;
+  void setLogFile(const std::string &file_name);
+  void disableLogFile();
+
+  void setLogCallback(LogCallback callback);
+
+  static int parseMaxLogLevelValue(const std::string &value, int default_para);
+
+ private:
+  template <typename... Args>
+  void WriteFmt(Severity severity, const char* file, int line,
+                fmt::string_view fmt, Args&... args) {
     const spdlog::source_loc loc{file, line, nullptr};
     const auto lvl = cvtSeverityToSpdlog(severity);
     LogCallback callback = callback_.load(std::memory_order_relaxed);
@@ -214,18 +289,12 @@ class LogEngine {
     logger_->log(loc, lvl, fmt, args...);
   }
 
-  bool colorPrint() const;
-  void setColorPrint(bool color_print);
+  using ModuleLevels =
+      std::array<int, static_cast<std::size_t>(LogModule::Count)>;
+  static int initGlobalFromEnv();
+  static ModuleLevels readModuleLevels();
+  static ModuleLevels initModuleLevels();
 
-  std::string logFile() const;
-  void setLogFile(const std::string &file_name);
-  void disableLogFile();
-
-  void setLogCallback(LogCallback callback);
-
-  static int parseMaxLogLevelValue(const std::string &value, int default_para);
-
- private:
   LogEngine();
   ~LogEngine();
 
@@ -238,6 +307,75 @@ class LogEngine {
   std::atomic<LogCallback> callback_{nullptr};
 };
 
+// 枚举成员是右值。检查限定名以排除同样返回枚举右值的调用和表达式。
+template <typename First>
+constexpr bool isDirectLogModule(const char* spelling) {
+  if (std::is_lvalue_reference_v<First>) return false;
+  bool qualified = false;
+  for (; *spelling; ++spelling) {
+    const char c = *spelling;
+    if (c == ':' && spelling[1] == ':') {
+      qualified = true;
+      ++spelling;
+    } else if (!(c == ' ' || c == '_' || (c >= '0' && c <= '9') ||
+                 (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))) {
+      return false;
+    }
+  }
+  return qualified;
+}
+
 END_LOG_NAMESPACE
+
+// 用 lambda 在编译期校验首参，兼容 C++17，推导时不求值。
+#define LOG_CORE_CHECK_MODULE_ARG(first)                                    \
+  auto log_core_arg_type = [&] { return std::forward_as_tuple((first)); };  \
+  using LogCoreFirstArg =                                                   \
+      std::tuple_element_t<0, decltype(log_core_arg_type())>;               \
+  constexpr bool log_core_has_module =                                      \
+      std::is_same_v<std::decay_t<LogCoreFirstArg>,                         \
+                     ::LOG_CORE_NAMESPACE::LogModule>;                      \
+  static_assert(!log_core_has_module ||                                     \
+                    ::LOG_CORE_NAMESPACE::isDirectLogModule<                \
+                        LogCoreFirstArg>(#first),                           \
+                "Pass a LogModule enumerator directly, e.g. "               \
+                "LogModule::GenCase")
+
+// 日志通过过滤后才在调用处计算格式串和参数，保留 __func__ 的含义。
+#define LOG_CORE_FMT(sev, first, ...)                                        \
+  ({                                                                         \
+    constexpr auto log_core_sev = ::LOG_CORE_NAMESPACE::Severity::sev;       \
+    LOG_CORE_CHECK_MODULE_ARG(first);                                        \
+    if constexpr (log_core_has_module) {                                     \
+      if (LOG_PREDICT_FALSE(::LOG_CORE_NAMESPACE::LogEngine::mayPass(        \
+              (first), log_core_sev)) &&                                     \
+          ::LOG_CORE_NAMESPACE::logEngineAlive()) {                          \
+        const auto& log_core_module = (first);                               \
+        if (::LOG_CORE_NAMESPACE::LogEngine::moduleGate(log_core_module,     \
+                                                        log_core_sev)) {     \
+          ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitFmt(               \
+              log_core_sev, __FILE__, __LINE__, log_core_module,             \
+              ##__VA_ARGS__);                                                \
+        }                                                                    \
+      }                                                                      \
+    } else if ((log_core_sev < ::LOG_CORE_NAMESPACE::Severity::kDebug1 ||    \
+                LOG_PREDICT_FALSE(                                           \
+                    ::LOG_CORE_NAMESPACE::LogEngine::globalMayPass(          \
+                        log_core_sev))) &&                                   \
+               ::LOG_CORE_NAMESPACE::LogEngine::shouldLog(log_core_sev) &&   \
+               ::LOG_CORE_NAMESPACE::logEngineAlive()) {                     \
+      ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitFmt(                   \
+          log_core_sev, __FILE__, __LINE__, first, ##__VA_ARGS__);           \
+    }                                                                        \
+  })
+
+#define LOG_CORE_ERROR_FMT(first, ...)                                       \
+  ({                                                                         \
+    LOG_CORE_CHECK_MODULE_ARG(first);                                        \
+    if (::LOG_CORE_NAMESPACE::logEngineAlive()) {                            \
+      ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitErrorFmt(              \
+          __FILE__, __LINE__, first, ##__VA_ARGS__);                         \
+    }                                                                        \
+  })
 
 #endif  // CORE_LOG_CORE_LOG_ENGINE_H_

@@ -76,7 +76,7 @@ MLUOP_LOG_MAX_LEVEL
 
 **功能描述**
 
-设置允许输出的最高日志级别。仅当日志级别满足 ``severity <= max_level`` 时输出。
+设置全局日志阈值。以下示例适用于使用全局阈值的日志。各模块的有效阈值见 :ref:`MLUOP_LOG_MODULE_LEVELS`。
 
 **使用方法**
 
@@ -88,11 +88,27 @@ MLUOP_LOG_MAX_LEVEL
 
 - export MLUOP_LOG_MAX_LEVEL=3：显示 ERROR、WARNING、APICALL 和 INFO 级别日志。
 
-- export MLUOP_LOG_MAX_LEVEL=4/5/6/7：在上述级别基础上依次显示 DEBUG1/DEBUG2/DEBUG3/DEBUG4。
+- export MLUOP_LOG_MAX_LEVEL=4/5/6/7：在上述级别基础上依次显示 DEBUG1/DEBUG2/DEBUG3/DEBUG4 级别的日志。
 
 也支持使用 ``ERROR``、``WARNING``、``API_TRACE``、``INFO``、``DEBUG1`` 到 ``DEBUG4`` 等名称，名称不区分大小写。未设置或设置非法值时默认为 0（ERROR）。
 
 旧的 ``MLUOP_MIN_LOG_LEVEL`` 和 ``MLUOP_LOG_PRINT`` 已废弃，不再生效；``MLUOP_MIN_VLOG_LEVEL`` 仍用于兼容现有 ``VLOG(n)`` 日志语句。
+
+.. _MLUOP_LOG_MODULE_LEVELS:
+
+MLUOP_LOG_MODULE_LEVELS
+#######################
+
+运行前可用逗号分隔的 ``模块名=等级`` 为指定模块设置阈值，等级取值与 :ref:`MLUOP_LOG_MAX_LEVEL` 相同。
+当前支持的模块名为 ``gen_case``。gen_case模块的默认阈值是 INFO。若想修改gen_case模块的阈值，可以用如下方法配置：
+
+.. code-block:: bash
+
+   export MLUOP_LOG_MODULE_LEVELS='gen_case=ERROR'
+
+所有模块都可以输出全局阈值允许的日志。各模块还可以按自己的阈值输出更详细的日志。
+例如，全局设为 DEBUG1 时，即使设置了 ``gen_case=ERROR``，gen_case 的 DEBUG1 仍会输出。
+``mluOpSetMaxLogLevel()`` 动态调整全局阈值，对所有模块生效。未知模块和无效条目会被忽略，同一模块以最后一个有效值为准。
 
 .. _MLUOP_MIN_VLOG_LEVEL:
 

@@ -27,15 +27,17 @@
 // parseMaxLogLevelValue，验证纯逻辑：枚举取值、MAX 阈值过滤、环境变量值解析、
 // set/get 往返、越界钳制，以及回调 functionName（暂固定传空指针，见 §12.17）。
 //
-// 本测试不依赖 cnrt 初始化：LogEngine 构造只解析环境变量与布尔环境变量，不触碰
-// 设备。唯一触发设备调用的是 CallbackFunctionName 用例（Emit head 无条件调
-// cnrtGetDevice），无设备初始化时其返回 dev=0，安全，无需初始化。
-//
+#include <unistd.h>
+
 #include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
-#include "core/log_core/log_engine.h"
+#include "core/gen_case.h"
+#include "core/logging.h"
 #include "gtest/gtest.h"
 
 namespace mluop {
@@ -106,6 +108,153 @@ TEST(LogEngineTest, ParseMaxLogLevelValue) {
   // 非法值回落默认。
   EXPECT_EQ(LogEngine::parseMaxLogLevelValue("nonsense", -1), -1);
   EXPECT_EQ(LogEngine::parseMaxLogLevelValue("", 42), 42);
+}
+
+// 在独立进程中读取配置，避免测试顺序影响结果。
+TEST(LogModuleDeathTest, ErrorSkipsGlobalAndModuleConfiguration) {
+  ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+  using Record = std::pair<Severity, std::string>;
+  const std::vector<Record> expected = {
+      {Severity::kError, "plain 1"},
+      {Severity::kError, "tagged 2"},
+      {Severity::kDebug1, "global 3"},
+      {Severity::kDebug2, "module 4"},
+  };
+  ASSERT_EXIT(
+      {
+        setenv(kEnvMaxLogLevel, "ERROR", 1);
+        setenv(kEnvModuleLevels, "gen_case=ERROR", 1);
+        static std::vector<Record> received;
+        LogEngine::instance().setLogCallback(
+            [](int severity, const char *, const char *body) {
+              received.emplace_back(static_cast<Severity>(severity), body);
+            });
+        int args = 0;
+        LOG_ERROR("plain {}", ++args);
+        LOG_ERROR(LogModule::GenCase, "tagged {}", ++args);
+
+        // 首次需要过滤时，应读到 ERROR 输出之后设置的阈值。
+        setenv(kEnvMaxLogLevel, "DEBUG1", 1);
+        setenv(kEnvModuleLevels, "gen_case=DEBUG2", 1);
+        LOG_DEBUG1("global {}", ++args);
+        LOG_DEBUG2(LogModule::GenCase, "module {}", ++args);
+        EXPECT_EQ(4, args);
+        EXPECT_EQ(expected, received);
+        std::_Exit(HasFailure() ? 1 : 0);
+      },
+      ::testing::ExitedWithCode(0), "");
+}
+
+TEST(LogModuleDeathTest, ExplicitThresholdAndLazyArguments) {
+  ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+  ASSERT_EXIT(
+      {
+        setenv(kEnvModuleLevels,
+               "unknown=7,gen_case=0, gen_case = info ,gen_case=invalid", 1);
+        LogEngine::setMaxLogLevel(0);
+        int format_calls = 0;
+        int arg_calls = 0;
+        auto format = [&] {
+          ++format_calls;
+          return "{}";
+        };
+        auto callback = [](int severity, const char*, const char* message) {
+          const bool info = severity == static_cast<int>(Severity::kInfo) &&
+                            std::string(message) == "1";
+          const bool debug = severity == static_cast<int>(Severity::kDebug1) &&
+                             std::string(message) == "2";
+          if (!info && !debug) std::_Exit(2);
+          std::fputs("received", stderr);
+        };
+        LogEngine::instance().setLogCallback(callback);
+        LOG_INFO(format(), ++arg_calls);
+        LOG_DEBUG1(LogModule::GenCase, format(), ++arg_calls);
+        LOG_INFO(LogModule::GenCase, format(), ++arg_calls);
+        LogEngine::setMaxLogLevel(7);
+        LOG_DEBUG1(LogModule::GenCase, format(), ++arg_calls);
+        std::_Exit(format_calls == 2 && arg_calls == 2 ? 0 : 1);
+      },
+      ::testing::ExitedWithCode(0), "received");
+}
+
+TEST(LogModuleDeathTest, ProjectDefaultFollowsHigherGlobalLevel) {
+  ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+  ASSERT_EXIT(
+      {
+        unsetenv(kEnvModuleLevels);
+        unsetenv(kEnvMaxLogLevel);
+        EXPECT_FALSE(LogEngine::shouldLog(Severity::kInfo));
+        EXPECT_TRUE(LogEngine::shouldLog(LogModule::GenCase, Severity::kInfo));
+        EXPECT_FALSE(
+            LogEngine::shouldLog(LogModule::GenCase, Severity::kDebug1));
+        LogEngine::setMaxLogLevel(static_cast<int>(Severity::kDebug1));
+        EXPECT_TRUE(
+            LogEngine::shouldLog(LogModule::GenCase, Severity::kDebug1));
+        std::_Exit(HasFailure() ? 1 : 0);
+      },
+      ::testing::ExitedWithCode(0), "");
+}
+
+TEST(LogModuleDeathTest, GlobalLevelCanReopenAndCloseModuleLogs) {
+  ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+  ASSERT_EXIT(
+      {
+        setenv(kEnvModuleLevels, "gen_case=ERROR", 1);
+        int emitted = 0;
+        auto debug = [&] { LOG_DEBUG1(LogModule::GenCase, "{}", ++emitted); };
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
+        LOG_INFO(LogModule::GenCase, "{}", ++emitted);
+        debug();
+        EXPECT_EQ(0, emitted);
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG1);
+        debug();
+        EXPECT_EQ(1, emitted);
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
+        debug();
+        EXPECT_EQ(1, emitted);
+        std::_Exit(HasFailure() ? 1 : 0);
+      },
+      ::testing::ExitedWithCode(0), "");
+}
+
+TEST(LogModuleDeathTest, GlobalPassSkipsModuleConfiguration) {
+  ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+  ASSERT_EXIT(
+      {
+        setenv(kEnvModuleLevels, "gen_case=ERROR", 1);
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG1);
+        int emitted = 0;
+        auto debug = [&] { LOG_DEBUG1(LogModule::GenCase, "{}", ++emitted); };
+        debug();
+        // 全局放行的调用不会初始化模块表，首次回退应读到新配置。
+        setenv(kEnvModuleLevels, "gen_case=DEBUG1", 1);
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
+        debug();
+        std::_Exit(emitted == 2 ? 0 : 1);
+      },
+      ::testing::ExitedWithCode(0), "");
+}
+
+TEST(LogModuleDeathTest, GenCaseCallbackCanChangeMode) {
+  ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+  ASSERT_EXIT(
+      {
+        unsetenv(kEnvModuleLevels);
+        mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR);
+        mluOpSetGenCaseMode(3);
+        mluOpSetLogCallback([](int, const char*, const char*) {
+          mluOpSetGenCaseMode(0);
+        });
+        alarm(5);  // 回调死锁时让测试超时失败。
+        // 未配对的结束操作触发 WARNING，回调关闭采集。
+        gen_case::genCaseModeRestore();
+        EXPECT_FALSE(gen_case::isGenCaseOn());
+        // 切换模式触发 INFO，回调再次关闭采集。
+        mluOpSetGenCaseMode(3);
+        EXPECT_FALSE(gen_case::isGenCaseOn());
+        std::_Exit(HasFailure() ? 1 : 0);
+      },
+      ::testing::ExitedWithCode(0), "");
 }
 
 TEST(LogEngineTest, SetGetRoundTrip) {

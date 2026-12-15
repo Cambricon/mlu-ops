@@ -23,6 +23,9 @@
 #ifndef CORE_LOG_CORE_LOG_PROJECT_H_
 #define CORE_LOG_CORE_LOG_PROJECT_H_
 
+#include <array>
+#include <string_view>
+
 #include "core/macros.h"
 
 // 分支预测提示：log_core 内部统一用 LOG_PREDICT_*，此处转发到项目层
@@ -30,14 +33,10 @@
 #define LOG_PREDICT_TRUE(x) MLUOP_PREDICT_TRUE(x)
 #define LOG_PREDICT_FALSE(x) MLUOP_PREDICT_FALSE(x)
 
-// 命名空间：log_core 一律用 BEGIN/END_LOG_NAMESPACE 包裹；迁移项目时改这里
-// 即整体切换（log_core 其他文件不得再出现项目限定的 namespace 字样）。
-#define BEGIN_LOG_NAMESPACE \
-  namespace mluop {         \
-  namespace log {
-#define END_LOG_NAMESPACE \
-  }  /* namespace log */ \
-  }  // namespace mluop
+// 类型声明与调用点宏使用同一命名空间配置。
+#define LOG_CORE_NAMESPACE mluop::log
+#define BEGIN_LOG_NAMESPACE namespace LOG_CORE_NAMESPACE {
+#define END_LOG_NAMESPACE }
 
 BEGIN_LOG_NAMESPACE
 
@@ -45,6 +44,32 @@ BEGIN_LOG_NAMESPACE
 
 // 环境变量：允许打印的最高日志级别（0..7 或 ERROR/WARNING/... 名称）。
 inline constexpr const char* kEnvMaxLogLevel = "MLUOP_LOG_MAX_LEVEL";
+inline constexpr const char* kEnvModuleLevels = "MLUOP_LOG_MODULE_LEVELS";
+
+// 新增模块只需在此登记一行：C++ ID、环境变量中的名称、项目默认等级。
+#define MLUOP_FOR_EACH_LOG_MODULE(MODULE) \
+  MODULE(Default, "", kError)             \
+  MODULE(GenCase, "gen_case", kInfo)
+
+#define MLUOP_LOG_MODULE_ID(id, name, level) id,
+enum class LogModule { MLUOP_FOR_EACH_LOG_MODULE(MLUOP_LOG_MODULE_ID) Count };
+#undef MLUOP_LOG_MODULE_ID
+
+// 引擎提供 Severity 类型。配置表和枚举由同一清单按相同顺序生成。
+template <typename Severity>
+constexpr auto projectLogModules() {
+  struct ModuleConfig {
+    LogModule id;
+    std::string_view name;
+    Severity default_level;
+  };
+#define MLUOP_LOG_MODULE_CONFIG(id, name, level) \
+  ModuleConfig{LogModule::id, name, Severity::level},
+  return std::array{MLUOP_FOR_EACH_LOG_MODULE(MLUOP_LOG_MODULE_CONFIG)};
+#undef MLUOP_LOG_MODULE_CONFIG
+}
+#undef MLUOP_FOR_EACH_LOG_MODULE
+
 // 环境变量：是否只输出到屏幕（不落盘）。
 inline constexpr const char* kEnvOnlyShow = "MLUOP_LOG_ONLY_SHOW";
 // 环境变量：是否彩色打印。
