@@ -266,6 +266,7 @@ if(${MLUOP_BUILD_STATIC} MATCHES "ON")
   endif()
   if (TARGET spdlog::spdlog)
     target_link_libraries(mluops_static spdlog::spdlog)
+    target_sources(mluops_static PRIVATE $<TARGET_OBJECTS:spdlog>)
   endif()
 endif()
 
