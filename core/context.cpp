@@ -75,7 +75,7 @@ mluOpDevType_t convertDeviceNameFromInt(int device_code) {
 mluOpStatus_t mluOpCheckDependency(bool need_check_min, bool need_check_max,
                                    DepCheckLevel level) {
   if (!IF_CHECK_DEP_VERSION) {
-    VLOG(5) << "Skip check version dependency.";
+    LOG_DEBUG3("Skip check version dependency.");
     return MLUOP_STATUS_SUCCESS;
   }
   int mluop_major = 0, mluop_minor = 0, mluop_patch = 0;

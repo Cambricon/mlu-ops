@@ -246,7 +246,7 @@ class mluOpTrace {
       // mluOpTrace before cnlog
       LOG_INFO("MLUOP Trace enabled");
     } else {
-      VLOG(7) << "MLUOP Trace enabled";
+      LOG_DEBUG4("MLUOP Trace enabled");
     }
     if (config) {
       getInstance().subscribeTraceKernel();
