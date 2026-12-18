@@ -26,11 +26,17 @@ import sys
 import re
 import warnings
 
-lines = ''
-sucess_regx = 'LOG\(ERROR\)[^}]+return MLUOP_STATUS_SUCCESS;'
+# Match against code with literals and comments masked. In particular, the '}'
+# in a fmt placeholder is part of the message, not the end of a C++ block.
+non_code = re.compile(
+    r'//(?:\\\n|[^\n])*|/\*[\s\S]*?\*/|R"([^\s()\\]{0,16})\([\s\S]*?\)\1"'
+    r'|"(?:\\[\s\S]|[^"\\\n])*"|\'(?:\\[\s\S]|[^\'\\\n])*\''
+)
+error_statement = r'\b(?:LOG\s*\(\s*ERROR\s*\)|LOG_ERROR\s*\()[^;]*;'
+success_after_error = re.compile(error_statement + r'[^}]*?\breturn\s+MLUOP_STATUS_SUCCESS\s*;')
 
 #void func_name(.....) {
-void_reg = 'void [*&\w]+\([^()]+\) \{'
+void_reg = r'void [*&\w]+\([^()]*\) \{'
 
 # if (....) {
 if_reg = 'if \([\S ]+\) \{'
@@ -55,36 +61,6 @@ map_ = {
 }
 
 
-def getFile(filename):
-    global lines
-    with open(filename, 'r') as f:
-        lines = f.read()
-
-
-def del_void_func():
-    global lines
-    st = []
-    end = -1
-    while 1:
-        res = re.search(void_reg, lines)
-        if res == None:
-            break
-        else:
-            for i in range(res.span()[1] - 1, len(lines)):
-                if lines[i] == "{":
-                    st.append(i)
-                if lines[i] == "}":
-                    if len(st) == 0:
-                        exit()
-                    st.pop()
-                    if len(st) == 0:
-                        end = i
-                        break
-            if len(st)!= 0:
-                exit()
-            lines = lines[0:res.span()[0]] + lines[end + 1:]
-
-
 def find_brace(msg, index):
     start = index
     end = -1
@@ -104,74 +80,51 @@ def find_brace(msg, index):
     return start, end
 
 
-def process(msg):
-    start = -1
-    end = -1
-    while 1:
-        msg = msg[end + 1:]
-        res = re.search(func_reg, msg)
-        if res != None:
-            start, end = find_brace(msg, res.span()[1] - 1)
-            function = msg[res.span()[0]:end + 1]
-            for i in map_.keys():
-                helper(function, map_[i])
-        else:
-            break
+def blocks(code, pattern):
+    end = 0
+    for match in re.finditer(pattern, code):
+        if match.start() >= end:
+            _, closing_brace = find_brace(code, match.end() - 1)
+            end = closing_brace + 1
+            yield match.start(), end
 
 
-def helper(func, reg):
-    start = -1
-    end = -1
-    while 1:
-        func = func[end + 1:]
-        res = re.search(reg, func)
-        if res != None:
-            start, end = find_brace(func, res.span()[1] - 1)
-            temp = func[res.span()[0]:end + 1]
-            res2 = re.search("LOG\(ERROR\)[^;]+;", temp)
-            if res2 != None:
-                if temp[res2.span()[1]:].find(
-                        "return") == -1 and temp[res2.span()[1]:].find(
-                            "MLUOP_STATUS_NOT_INITIALIZED"
-                        ) == -1 and temp[res2.span()[1]:].find(
-                            "MLUOP_STATUS_ALLOC_FAILED"
-                        ) == -1 and temp[res2.span()[1]:].find(
-                            "MLUOP_STATUS_BAD_PARAM") == -1 and temp[res2.span(
-                            )[1]:].find("MLUOP_STATUS_INTERNAL_ERROR"
-                                        ) == -1 and temp[res2.span()[1]:].find(
-                                            "MLUOP_STATUS_ARCH_MISMATCH"
-                                        ) == -1 and temp[res2.span()[1]:].find(
-                                            "MLUOP_STATUS_EXECUTION_FAILED"
-                                        ) == -1 and temp[res2.span()[1]:].find(
-                                            "MLUOP_STATUS_NOT_SUPPORTED") == -1:
-                    warnings.warn(
-                        '-- the LOG(ERROR) may be not legal, please make sure have the correct return value'
-                    )
-                    warnings.warn(
-                        '-- this is just a hint, if you confirm it is correct, you can ignore it'
-                    )
-                    print(temp)
-        else:
-            break
+def helper(code, source, pattern):
+    for start, end in blocks(code, pattern):
+        block = code[start:end]
+        log = re.search(error_statement, block)
+        if log is None:
+            continue
+        if not re.search(r'\breturn\b|\bMLUOP_STATUS_(?:NOT_INITIALIZED|ALLOC_FAILED|BAD_PARAM|'
+                         r'INTERNAL_ERROR|ARCH_MISMATCH|EXECUTION_FAILED|NOT_SUPPORTED)\b',
+                         block[log.end():]):
+            warnings.warn('-- check the return value after the error log')
+            warnings.warn('-- this is just a hint, if you confirm it is correct, you can ignore it')
+            print(source[start:end])
 
 
-def check():
-    del_void_func()
+def check(source):
+    # Keep offsets aligned with the original source for diagnostics.
+    code = non_code.sub(lambda match: re.sub(r'[^\n]', ' ', match.group()), source)
+    for start, end in blocks(code, void_reg):
+        code = code[:start] + ' ' * (end - start) + code[end:]
 
-    res = re.findall(sucess_regx,lines)
-    if len(res)!=0:
+    matches = list(success_after_error.finditer(code))
+    if matches:
         print("-- the return value is wrong")
-        for i in res:
-            print(i)
+        for match in matches:
+            print(source[match.start():match.end()])
 
-    process(lines)
+    for start, end in blocks(code, func_reg):
+        for pattern in map_.values():
+            helper(code[start:end], source[start:end], pattern)
 
 
 def main():
     if sys.argv[1].endswith(".mlu") or sys.argv[1].endswith(".cpp"):
-        getFile(sys.argv[1])
         print('check filename: %s.'%(sys.argv[1]))
-        check()
+        with open(sys.argv[1], 'r') as f:
+            check(f.read())
 
 
 if __name__ == "__main__":
