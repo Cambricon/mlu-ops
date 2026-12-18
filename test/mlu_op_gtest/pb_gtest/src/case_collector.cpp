@@ -260,7 +260,7 @@ std::vector<std::string> Collector::list() {
   }
 
   if (case_names.size() == 0) {
-    LOG(INFO) << "No cases found for " << op_name_;
+    LOG_INFO("No cases found for {}", op_name_);
   }
 
   return case_names;

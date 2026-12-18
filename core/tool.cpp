@@ -448,9 +448,8 @@ uint64_t getUintEnvVar(const std::string &str, uint64_t default_para) {
     }
   }
   if (!is_digital) {
-    LOG(WARNING) << str << ": " << env_raw_ptr
-                 << " is not digital, uses default value " << default_para
-                 << ".";
+    LOG_WARNING("{}: {} is not digital, uses default value {}.", str,
+                env_raw_ptr, default_para);
   } else {
     env_int_var = strtoull(env_raw_ptr, nullptr, 10);
   }

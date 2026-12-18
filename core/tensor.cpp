@@ -333,9 +333,10 @@ mluOpStatus_t mluOpTensorStruct::setTensorDescriptorDim(int dimNb,
     tensor_info << dimSize[dimNb - 1]
                 << "), data width:" << mluop::getSizeOfDataType(this->dtype)
                 << ".";
-    LOG(WARNING) << "[mluOpSetTensorDescriptor]: overflow max tensor num. "
-                 << "Currently, mluop supports tensor num smaller than 2^31, "
-                 << "now tensor " << tensor_info.str();
+    LOG_WARNING(
+        "[mluOpSetTensorDescriptor]: overflow max tensor num. Currently, mluop "
+        "supports tensor num smaller than 2^31, now tensor {}",
+        tensor_info.str());
   }
   return MLUOP_STATUS_SUCCESS;
 }
@@ -368,9 +369,10 @@ mluOpStatus_t mluOpTensorStruct::setTensorDescriptorDim_v2(
     tensor_info << dimSize[dimNb - 1]
                 << "), data width:" << mluop::getSizeOfDataType(this->dtype)
                 << ".";
-    LOG(WARNING) << "[mluOpSetTensorDescriptor_v2]: overflow max tensor num. "
-                 << "Currently, mluop supports tensor num smaller than 2^63, "
-                 << "now tensor " << tensor_info.str();
+    LOG_WARNING(
+        "[mluOpSetTensorDescriptor_v2]: overflow max tensor num. Currently, "
+        "mluop supports tensor num smaller than 2^63, now tensor {}",
+        tensor_info.str());
   }
   return MLUOP_STATUS_SUCCESS;
 }

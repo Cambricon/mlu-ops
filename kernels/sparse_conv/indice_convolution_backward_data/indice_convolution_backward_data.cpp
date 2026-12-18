@@ -228,22 +228,22 @@ static mluOpStatus_t foolCheckNoPtr(
 
   // check zero element
   if (input_grad_count == 0) {
-    LOG(INFO) << "input_grad is a zero-element tensor.";
+    LOG_INFO("input_grad is a zero-element tensor.");
     *is_zero = true;
     return MLUOP_STATUS_SUCCESS;
   }
   if (output_grad_count == 0) {
-    LOG(INFO) << "output_grad is a zero-element tensor.";
+    LOG_INFO("output_grad is a zero-element tensor.");
     *is_zero = true;
     return MLUOP_STATUS_SUCCESS;
   }
   if (filter_count == 0) {
-    LOG(INFO) << "filters is a zero-element tensor.";
+    LOG_INFO("filters is a zero-element tensor.");
     *is_zero = true;
     return MLUOP_STATUS_SUCCESS;
   }
   if (indice_pairs_count == 0) {
-    LOG(INFO) << "indice_pairs is a zero-element tensor.";
+    LOG_INFO("indice_pairs is a zero-element tensor.");
     *is_zero = true;
     return MLUOP_STATUS_SUCCESS;
   }

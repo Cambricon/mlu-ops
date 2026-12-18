@@ -559,7 +559,7 @@ size_t proc_usage_peak() {
   std::string name = "/proc/" + std::to_string(pid) + "/status";
   std::ifstream fin(name, std::ios::in);
   if (!fin.is_open()) {
-    LOG(WARNING) << "MLUOPGTEST: failed open " << name << "\n";
+    LOG_WARNING("MLUOPGTEST: failed open {} ", name);
     return 0;
   }
   std::string line;

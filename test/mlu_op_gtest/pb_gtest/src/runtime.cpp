@@ -328,8 +328,10 @@ void MLURuntime::rand_set_mask() {
     } else if (strcmp(user_mask_value, "INF") == 0) {
       mask_value = INFINITY;
     } else {
-      LOG(WARNING) << "env MLUOP_GTEST_SET_GDRAM only supports NAN or INF"
-                   << ", now it is set " << user_mask_value;
+      LOG_WARNING(
+          "env MLUOP_GTEST_SET_GDRAM only supports NAN or INF, "
+          "now it is set {}",
+          user_mask_value);
     }
     std::fill(mask_start, mask_start + (mask_bytes_ / sizeof(float)),
               mask_value);

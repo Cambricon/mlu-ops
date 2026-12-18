@@ -49,8 +49,8 @@ std::string GtestFormat(lhs first, T... args) {
 
 #define GTEST_WARNING(condition, ...)                \
   if (unlikely(!(condition))) {                      \
-    LOG(WARNING) << "Check failed: " #condition ". " \
-                 << GtestFormat(__VA_ARGS__);        \
+    LOG_WARNING("Check failed: {}. {}", #condition,  \
+                GtestFormat(__VA_ARGS__));           \
   }
 
 #endif  // TEST_MLU_OP_GTEST_INCLUDE_CHECK_TOOLS_H_

@@ -50,9 +50,10 @@ bool getAccuracyThreshold(std::string op_name, double *threshold) {
   if (getenv("MLUOP_GTEST_ACC_THRESHOLD_FILE") != NULL) {
     file_path = getenv("MLUOP_GTEST_ACC_THRESHOLD_FILE");
   } else {
-    LOG(INFO) << "getAccuracyThreshold:The env of "
-                 "MLUOP_GTEST_ACC_THRESHOLD_FILE is NULL";
-    LOG(INFO) << "getAccuracyThreshold:Use default accuracy threshold set";
+    LOG_INFO(
+        "getAccuracyThreshold:The env of "
+        "MLUOP_GTEST_ACC_THRESHOLD_FILE is NULL");
+    LOG_INFO("getAccuracyThreshold:Use default accuracy threshold set");
     return in_white_list;
   }
 
@@ -62,15 +63,15 @@ bool getAccuracyThreshold(std::string op_name, double *threshold) {
   std::fstream f;
   f.open(file_path, std::ios::in);
   if (!f.is_open()) {
-    LOG(INFO) << "getAccuracyThreshold:Open json file error!";
-    LOG(INFO) << "getAccuracyThreshold:Use default accruacy threshold set";
+    LOG_INFO("getAccuracyThreshold:Open json file error!");
+    LOG_INFO("getAccuracyThreshold:Use default accruacy threshold set");
     return in_white_list;
   }
 
   bool parse_ok = Json::parseFromStream(build, f, &root, &errs);
   if (!parse_ok) {
-    LOG(INFO) << "getAccuracyThreshold:Parse json file error!";
-    LOG(INFO) << "getAccuracyThreshold:Use default accruacy threshold set";
+    LOG_INFO("getAccuracyThreshold:Parse json file error!");
+    LOG_INFO("getAccuracyThreshold:Use default accruacy threshold set");
     f.close();
     return in_white_list;
   }

@@ -198,9 +198,9 @@ bool Evaluator::isPassed() {
     return false;
   }
   if (error_vec_.empty()) {
-    LOG(WARNING)
-        << "The result error is empty, it means output shape is 0 in pb, "
-           "and skip compute result error.";
+    LOG_WARNING(
+        "The result error is empty, it means output shape is 0 in pb, and skip "
+        "compute result error.");
   }
   for (size_t i = 0; i < error_vec_.size(); ++i) {
     if (error_vec_[i].criterion.enable == false) {

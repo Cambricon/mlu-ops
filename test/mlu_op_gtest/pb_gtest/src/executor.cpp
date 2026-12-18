@@ -61,8 +61,9 @@ void DataBlock::onlyServeAsInput() {
 void DataBlock::alsoServeAsVolatile() {  // currently only for batchnorm_forward
   GTEST_CHECK(dram_tensor_type == DramTensorType::ONLY_INPUT,
               "in hostmalloc it should be set to only_input");
-  LOG(WARNING) << "This case is probably ill-formed, make sure all outputs are "
-                  "used to compute diff.";
+  LOG_WARNING(
+      "This case is probably ill-formed, make sure all outputs are used to "
+      "compute diff.");
   dram_tensor_type = DramTensorType::BOTH_INPUT_VOLATILE;
 }
 
@@ -409,9 +410,9 @@ void Executor::setupForPerfIter(int repeat, int iter, int iter_start) {
     // future testing
     only_first_iter_random_space = false;
     if (unlikely(only_first_iter_random_space)) {
-      LOG(WARNING) << "Random spaces are allocated for the first iteration and "
-                      "the rest iterations "
-                   << "will just reuse them.";
+      LOG_WARNING(
+          "Random spaces are allocated for the first iteration and the rest "
+          "iterations will just reuse them.");
     }
     while (attempts_remaining--) {
       VLOG(4) << "\tInput" << FIVE_EQUAL;
@@ -447,8 +448,7 @@ void Executor::setupForPerfIter(int repeat, int iter, int iter_start) {
         if (curr_attemp > 1) {
           mlu_runtime_.mmp->clearRandomSpaceBigChunk();
         } else {
-          LOG(WARNING)
-              << "Failed to find unique allocations for perf iteration";
+          LOG_WARNING("Failed to find unique allocations for perf iteration");
         }
       }
     }
@@ -824,8 +824,10 @@ bool Executor::checkAccuracyBaseline() {
       accuracy_check = checkAccuracyBaselineStrategy(case_name, search->second,
                                                      errors, threshold);
     } else {
-      LOG(INFO) << "[Accuracy Baseline:" << case_name
-                << "]:this case is new and do not have baseline data.";
+      LOG_INFO(
+          "[Accuracy Baseline:{}]:this case is new and do not have baseline "
+          "data.",
+          case_name);
     }
   }
   if (!accuracy_check) {
@@ -863,17 +865,15 @@ bool Executor::checkBaseline() {
     std::string case_name = getTestCaseName(eva_res_.case_path);
     is_get_base_data = getTxtData(case_name, &hw_time_base, &workspace_size);
     if (is_get_base_data) {
-      LOG(INFO) << "[Baseline:" << case_name
-                << "]:hardware time of baseline is " << hw_time_base
-                << " (us).";
-      LOG(INFO) << "[Baseline:" << case_name
-                << "]:workspace size of baseline is " << workspace_size
-                << " (Bytes).";
+      LOG_INFO("[Baseline:{}]:hardware time of baseline is {:.6g} (us).",
+               case_name, hw_time_base);
+      LOG_INFO("[Baseline:{}]:workspace size of baseline is {:.6g} (Bytes).",
+               case_name, workspace_size);
       eva_res_.mlu.baseline_mlu_hw_time = hw_time_base;
       eva_res_.mlu.thistime_mlu_hw_time = hw_time_mean;
     } else {  // new case
-      LOG(INFO) << "[Baseline:" << case_name
-                << "]:this case is new and do not have baseline data.";
+      LOG_INFO("[Baseline:{}]:this case is new and do not have baseline data.",
+               case_name);
     }
     if (is_get_base_data) {
       baseline_check =
@@ -894,12 +894,12 @@ bool Executor::checkBaseline() {
       }
       if (!(workspace_size <= 0 && eva_res_.mlu.workspace_size <= 0) &&
           eva_res_.mlu.workspace_size > workspace_size) {
-        LOG(WARNING) << "[Baseline:" << case_name
-                     << "]:workspace size of baseline is " << workspace_size
-                     << " (Bytes).";
-        LOG(WARNING) << "[Baseline:" << case_name
-                     << "]:workspace size of this test is "
-                     << eva_res_.mlu.workspace_size << " (Bytes).";
+        LOG_WARNING(
+            "[Baseline:{}]:workspace size of baseline is {:.6g} (Bytes).",
+            case_name, workspace_size);
+        LOG_WARNING(
+            "[Baseline:{}]:workspace size of this test is {:.6g} (Bytes).",
+            case_name, eva_res_.mlu.workspace_size);
       }
     } else {  // pass when new case
       hw_time_base = hw_time_mean;
@@ -1136,7 +1136,7 @@ double Executor::getLtPeakComputeForce() {
     // BF here
   }
 
-  LOG(WARNING) << "Executor: got unsupported arch when get peak compute force.";
+  LOG_WARNING("Executor: got unsupported arch when get peak compute force.");
   return -1;
 }
 
@@ -1958,9 +1958,9 @@ void Executor::castDataOut(void *src_data, mluOpDataType_t src_dtype,
   } else if (src_dtype == MLUOP_DTYPE_INT31 && dst_dtype == MLUOP_DTYPE_FLOAT) {
     MLUOP_CHECK(mluop::castInt31ToFloat32(src_data, dst_data, count, pos));
   } else {
-    LOG(WARNING) << "Executor::castDataOut(): Cast "
-                 << mluop::getNameOfDataType(src_dtype) << " to "
-                 << mluop::getNameOfDataType(dst_dtype) << " is not supported.";
+    LOG_WARNING("Executor::castDataOut(): Cast {} to {} is not supported.",
+                mluop::getNameOfDataType(src_dtype),
+                mluop::getNameOfDataType(dst_dtype));
     GTEST_CHECK(false, "Executor: Unsupported dtype cast.");
   }
 }
@@ -2355,8 +2355,9 @@ void Executor::jobLimitCheck() {
         cn_kernel_class = CN_KERNEL_CLASS_NONE;
         break;
       default:
-        LOG(WARNING) << "Executor: got unsupported job limit number."
-                     << " Use default CN_KERNEL_CLASS_UNION4.";
+        LOG_WARNING(
+            "Executor: got unsupported job limit number. Use default "
+            "CN_KERNEL_CLASS_UNION4.");
     }
     setJobLimitCapability(cn_kernel_class);
     job_limit = mluop::runtime::getJobLimitCapability(handle_);

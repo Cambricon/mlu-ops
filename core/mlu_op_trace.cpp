@@ -66,8 +66,8 @@ inline static std::string load_config_from_env_mluop_trace_data_dir() {
 inline static uint32_t load_config_from_env_mluop_trace() {
   if (!mluop::getBoolEnvVar(CFG_ENUM_TO_STR(MLUOP_DEBUG_KERNEL_TRACING),
                             true)) {
-    LOG(INFO) << "MLUOP_DEBUG_KERNEL_TRACING is setup, tracing is disabled "
-                 "completely";
+    LOG_INFO(
+        "MLUOP_DEBUG_KERNEL_TRACING is setup, tracing is disabled completely");
     return 0;
   }
   uint32_t trace_bit_config = 0x0;
@@ -244,7 +244,7 @@ class mluOpTrace {
       // if (flag_dump_api()) {
       // FIXME this is workaround to trigger cnlog init, and I could not init
       // mluOpTrace before cnlog
-      LOG(INFO) << "MLUOP Trace enabled";
+      LOG_INFO("MLUOP Trace enabled");
     } else {
       VLOG(7) << "MLUOP Trace enabled";
     }

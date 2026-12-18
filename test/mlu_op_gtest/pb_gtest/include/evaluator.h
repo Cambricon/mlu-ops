@@ -388,11 +388,11 @@ class Evaluator {
       if (!nan_inf_neq_pos_.empty()) {
         auto first_pos = *std::min_element(std::begin(nan_inf_neq_pos_),
                                            std::end(nan_inf_neq_pos_));
-        LOG(WARNING) << "The results of baseline and mlu are not equal, "
-                     << "one of them is nan and the other is inf, "
-                     << "the current mode will not distinguish nan and inf, "
-                     << "this case will pass. The first position is "
-                     << first_pos;
+        LOG_WARNING(
+            "The results of baseline and mlu are not equal, one of them is nan "
+            "and the other is inf, the current mode will not distinguish nan "
+            "and inf, this case will pass. The first position is {}",
+            first_pos);
       }
     }
   }

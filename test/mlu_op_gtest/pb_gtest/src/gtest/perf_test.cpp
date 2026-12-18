@@ -106,8 +106,8 @@ bool getThreshold(std::string op_name, double *scale_bound,
   if (getenv("MLUOP_GTEST_THRESHOLD_FILE") != NULL) {
     file_path = getenv("MLUOP_GTEST_THRESHOLD_FILE");
   } else {
-    LOG(INFO) << "getThreshold:The env of MLUOP_GTEST_THERSHOLD_FILE is NULL";
-    LOG(INFO) << "getThreshold:Use default threshold set";
+    LOG_INFO("getThreshold:The env of MLUOP_GTEST_THERSHOLD_FILE is NULL");
+    LOG_INFO("getThreshold:Use default threshold set");
     return in_white_list;
   }
 
@@ -117,15 +117,15 @@ bool getThreshold(std::string op_name, double *scale_bound,
   std::fstream f;
   f.open(file_path, std::ios::in);
   if (!f.is_open()) {
-    LOG(INFO) << "getThreshold:Open json file error!";
-    LOG(INFO) << "getThreshold:Use default threshold set";
+    LOG_INFO("getThreshold:Open json file error!");
+    LOG_INFO("getThreshold:Use default threshold set");
     return in_white_list;
   }
 
   bool parse_ok = Json::parseFromStream(build, f, &root, &errs);
   if (!parse_ok) {
-    LOG(INFO) << "getThreshold:Parse json file error!";
-    LOG(INFO) << "getThreshold:Use default threshold set";
+    LOG_INFO("getThreshold:Parse json file error!");
+    LOG_INFO("getThreshold:Use default threshold set");
     f.close();
     return in_white_list;
   }

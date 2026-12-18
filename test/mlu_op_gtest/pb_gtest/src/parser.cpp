@@ -102,12 +102,12 @@ void Parser::parse(const std::string &file) {
     if (proto_node_->mutable_test_param()->has_baseline_device()) {
       device_ = proto_node_->mutable_test_param()->baseline_device();
     } else {
-      LOG(WARNING)
-          << "Parser: missing device in test param, using CPU as default.";
+      LOG_WARNING(
+          "Parser: missing device in test param, using CPU as default.");
       device_ = Device::CPU;  // default cpu
     }
   } else {
-    LOG(WARNING) << "Parser: missing baseline device, using CPU as default.";
+    LOG_WARNING("Parser: missing baseline device, using CPU as default.");
     device_ = Device::CPU;  // default cpu
   }
 
@@ -243,9 +243,10 @@ void Parser::parse(const std::string &file) {
       }
       if ((!pt->has_pointer_mode()) ||
           (pt->pointer_mode() != POINTER_MODE_HOST)) {
-        LOG(WARNING) << "Parser: is_cpu_scalar is true but pointer_mode in "
-                        "proto is not POINTER_MODE_HOST in proto, set to "
-                        "POINTER_MODE_HOST forcely";  // NOLINT
+        LOG_WARNING(
+            "Parser: is_cpu_scalar is true but pointer_mode in proto is not "
+            "POINTER_MODE_HOST in proto, "
+            "set to POINTER_MODE_HOST forcely");  // NOLINT
       }
       // At present, always setup pointer_mode to HOST when is_cpu_scalar is
       // true
@@ -357,12 +358,11 @@ void Parser::parse(const std::string &file) {
 void Parser::checkOutputStrideOverlap() {
   for (size_t i = 0; i < proto_node_->output_size(); ++i) {
     if (outputs_[i].shape_count > outputs_[i].total_count) {
-      LOG(WARNING) << "Output data with stride have overlap on dram,"
-                   << " the result may be unstable."
-                   << " Now data number calculated by shape is "
-                   << outputs_[i].shape_count
-                   << ", data number calculated by stride is "
-                   << outputs_[i].total_count;
+      LOG_WARNING(
+          "Output data with stride have overlap on dram, the result may be "
+          "unstable. Now data number calculated by shape is {}, data number "
+          "calculated by stride is {}",
+          outputs_[i].shape_count, outputs_[i].total_count);
     }
   }
 }
