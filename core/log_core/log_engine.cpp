@@ -52,6 +52,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "core/tool.h"
@@ -59,6 +60,17 @@
 BEGIN_LOG_NAMESPACE
 
 namespace {
+
+// 退出期仍可能有线程正在尝试获取引擎，锁本身不能先被析构。
+std::mutex engine_mutex;
+static_assert(std::is_trivially_destructible_v<decltype(engine_mutex)>);
+
+struct StopLogAcquisition {
+  ~StopLogAcquisition() {
+    std::lock_guard<std::mutex> lock(engine_mutex);
+    g_log_engine_alive_flag.store(0, std::memory_order_relaxed);
+  }
+};
 
 constexpr auto kLogModules = projectLogModules<Severity>();
 
@@ -119,10 +131,12 @@ class CardFlag final : public spdlog::custom_flag_formatter {
 // 时加粗黄。
 class ModuleFlag final : public spdlog::custom_flag_formatter {
  public:
+  explicit ModuleFlag(const LogEngine& engine) : engine_(engine) {}
+
   void format(const spdlog::details::log_msg&, const std::tm&,
               spdlog::memory_buf_t& dest) override {
     const char* module = kProjectDisplayName;
-    if (LogEngine::instance().colorPrint()) {
+    if (engine_.colorPrint()) {
       // memory_buf_t 属 bundled fmt，外层 fmt 写不进去：先在栈 buffer
       // 格式化再拷贝。
       fmt::memory_buffer tmp;
@@ -136,14 +150,19 @@ class ModuleFlag final : public spdlog::custom_flag_formatter {
     }
   }
   std::unique_ptr<spdlog::custom_flag_formatter> clone() const override {
-    return std::make_unique<ModuleFlag>();
+    return std::make_unique<ModuleFlag>(engine_);
   }
+
+ private:
+  const LogEngine& engine_;
 };
 
 // 自定义 pattern flag %c：等级名（按 cvtSeverityToSpdlog 塌缩到 spdlog 级），
 // color_print_ 时按等级配色。
 class LevelFlag final : public spdlog::custom_flag_formatter {
  public:
+  explicit LevelFlag(const LogEngine& engine) : engine_(engine) {}
+
   void format(const spdlog::details::log_msg& msg, const std::tm&,
               spdlog::memory_buf_t& dest) override {
     // 等级名大写。
@@ -177,7 +196,7 @@ class LevelFlag final : public spdlog::custom_flag_formatter {
         break;
       }
     }
-    if (LogEngine::instance().colorPrint()) {
+    if (engine_.colorPrint()) {
       auto color = fmt::terminal_color::white;
       switch (msg.level) {
         case spdlog::level::err: {
@@ -213,17 +232,21 @@ class LevelFlag final : public spdlog::custom_flag_formatter {
     }
   }
   std::unique_ptr<spdlog::custom_flag_formatter> clone() const override {
-    return std::make_unique<LevelFlag>();
+    return std::make_unique<LevelFlag>(engine_);
   }
+
+ private:
+  const LogEngine& engine_;
 };
 
 // 屏幕用的带 head pattern formatter（时间/模块/等级/pid/Card，Debug 下
 // 追加 file:line tail）。
-std::unique_ptr<spdlog::pattern_formatter> makeConsoleFormatter() {
+std::unique_ptr<spdlog::pattern_formatter> makeConsoleFormatter(
+    const LogEngine& engine) {
   auto formatter = std::make_unique<spdlog::pattern_formatter>();
   formatter->add_flag<CardFlag>('k');
-  formatter->add_flag<ModuleFlag>('K');
-  formatter->add_flag<LevelFlag>('c');
+  formatter->add_flag<ModuleFlag>('K', engine);
+  formatter->add_flag<LevelFlag>('c', engine);
 #ifdef NDEBUG
   formatter->set_pattern("[%Y-%m-%d %H:%M:%S.%f][%K][%c][%P][Card:%k]: %v");
 #else
@@ -303,9 +326,20 @@ class FileSink final : public spdlog::sinks::base_sink<std::mutex> {
   std::ofstream stream_;
 };
 
-LogEngine& LogEngine::instance() {
-  static LogEngine engine;
+const std::shared_ptr<LogEngine>& LogEngine::owner() {
+  static const std::shared_ptr<LogEngine> engine(
+      new LogEngine, [](LogEngine* p) { delete p; });
+  // 逆序析构：先在锁内关闭入口，再释放单例引用，最后一次写入可在此后完成。
+  static StopLogAcquisition stop;
   return engine;
+}
+
+LogEngine& LogEngine::instance() { return *owner(); }
+
+std::shared_ptr<LogEngine> LogEngine::acquire() {
+  std::lock_guard<std::mutex> lock(engine_mutex);
+  if (!logEngineAlive()) return {};
+  return owner();
 }
 
 LogEngine::LogEngine() : color_print_(getBoolEnvVar(kEnvColorPrint, true)) {
@@ -324,17 +358,9 @@ LogEngine::LogEngine() : color_print_(getBoolEnvVar(kEnvColorPrint, true)) {
 
   // 逐 sink 设 formatter（logger_->set_formatter 会把同一实例 clone 给所有
   // sink）。
-  console_sink->set_formatter(makeConsoleFormatter());
+  // 同步 sink 由本引擎持有，格式化时直接借用它，避免退出期再次获取单例。
+  console_sink->set_formatter(makeConsoleFormatter(*this));
   file_sink->set_formatter(std::make_unique<spdlog::pattern_formatter>("%v"));
-
-  // 构造完成，置存活标志，允许日志发射。
-  g_log_engine_alive_flag.store(kLogEngineAliveMagic,
-                                std::memory_order_relaxed);
-}
-
-LogEngine::~LogEngine() {
-  // 先清存活标志：此后 LogMessage 析构不再触碰已销毁的引擎成员。
-  g_log_engine_alive_flag.store(0, std::memory_order_relaxed);
 }
 
 bool LogEngine::colorPrint() const {
@@ -449,11 +475,9 @@ LogMessage::LogMessage(std::string file, int line, Severity severity)
     : file_(file), line_(line), severity_(severity) {}
 
 LogMessage::~LogMessage() {
-  if (g_log_engine_alive_flag.load(std::memory_order_relaxed) !=
-      kLogEngineAliveMagic) {
-    return;
+  if (auto engine = LogEngine::acquire()) {
+    engine->Emit(severity_, file_, line_, stream_.str());
   }
-  LogEngine::instance().Emit(severity_, file_, line_, stream_.str());
 }
 
 std::stringstream& LogMessage::stream() { return stream_; }

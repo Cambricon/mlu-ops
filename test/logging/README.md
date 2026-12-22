@@ -8,7 +8,7 @@ env 读取、文件 IO、退出期生命周期）。修改 log_core 或升级 th
 |---|---|
 | `smoke_log` | 综合冒烟：屏幕打印带 head；callback 收到 body（无 head）+ 原始 severity；默认不落盘；setLogFile 后启用落盘 |
 | `verify_logfile` | 落盘语义 14 断言：新文件/同名/默认文件 trunc；改名切换；disable 释放 fd（/proc/self/fd，仅 Linux）；re-enable；空串返回 BAD_PARAM |
-| `verify_exit_fmt` | 退出期安全：全局对象在 ~LogEngine 之后析构时打 LOG_*_FMT 被 alive flag 拦截，程序 exit=0 且无输出 |
+| `verify_exit_fmt` | 退出期生命周期：单例释放引用后，已进入回调/格式化的在途日志仍完整写入；入口关闭后新日志被跳过（格式串与实参均不求值），exit=0 |
 
 ## 构建（在 open_mlu_ops 根目录下，需 neuware 环境）
 
@@ -36,7 +36,8 @@ done
 cd /tmp   # verify_logfile 会在 cwd 生成 mlu_op_auto_log，建议临时目录
 /tmp/smoke_log        # 期望结尾 ALL PASS，exit=0
 /tmp/verify_logfile   # 期望 14 条 PASS + ALL PASS，exit=0
-/tmp/verify_exit_fmt  # 期望无任何输出，exit=0
+/tmp/verify_exit_fmt            # 回调路径：期望 exit=0，无 "exit-period"
+/tmp/verify_exit_fmt --no-callback  # 无回调（fmt 格式化中）路径：同上
 ```
 
 ## 备注

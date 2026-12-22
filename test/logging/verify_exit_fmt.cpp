@@ -20,34 +20,131 @@
  * TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  *************************************************************************/
-// 退出期日志路径 alive-flag 验证：
-// 全局对象 g_early 在 main 前构造（比 LogEngine 单例早），其析构在 LogEngine
-// 析构 之后运行（atexit LIFO）。析构里打 LOG_* 系列日志 —— 此时 LogEngine
-// 已析构、 g_log_engine_alive_flag=0，宏层 logEngineAlive()
-// 检查应把日志拦下（不调 instance()，不悬垂、不 UB），程序正常退出。
-// 通过标准：exit==0 且 stdout 无 "exit-period"。未修复时 instance()
-// 返回悬垂引用 → UB（可能崩溃 exit!=0，或悬垂调用碰巧跑出 "exit-period"）。
+// 默认停在用户回调，--no-callback 停在 spdlog 格式化阶段。
+// 分进程验证，避免两个在途调用互相延长引擎寿命，掩盖其中一条路径的问题。
+#include <unistd.h>
+
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <future>
+#include <iterator>
+#include <string>
+#include <thread>
 
 #include "core/logging.h"
+#include "fmt/ostream.h"
+
+namespace {
+
+using mluop::log::LogModule;
+char log_path[] = "verify_exit_fmt.XXXXXX";
+
+// 等待同步点：上限 10s，防止实现错误把整个回归卡死，超时按失败处理。
+void waitFor(std::promise<void>& signal) {
+  if (signal.get_future().wait_for(std::chrono::seconds(10)) !=
+      std::future_status::ready) {
+    std::abort();
+  }
+}
+
+// 全局等级放行所有消息：只有入口关闭才能阻止格式串与实参求值、写入。
+void checkClosed() {
+  int args = 0;
+  int formats = 0;
+  auto format = [&] {
+    ++formats;
+    return "exit-period {}";
+  };
+  LOG_ERROR(format(), ++args);
+  LOG_ERROR(LogModule::GenCase, format(), ++args);
+  LOG_INFO(format(), ++args);
+  LOG_INFO(LogModule::GenCase, format(), ++args);
+  LOG_DEBUG1(format(), ++args);
+  LOG_DEBUG1(LogModule::GenCase, format(), ++args);
+  if (args != 0 || formats != 0 || mluop::log::logEngineAlive()) {
+    std::abort();
+  }
+}
 
 struct EarlyLogger {
+  std::promise<void> entered;
+  std::promise<void> resume;
+  std::thread worker;
+  bool use_callback = true;
+  int callbacks = 0;
+
+  void pause() {
+    entered.set_value();
+    waitFor(resume);
+  }
+
   ~EarlyLogger() {
-    // 引擎已析构，两种 ERROR 调用都应跳过参数求值。
-    int args = 0;
-    LOG_ERROR("exit-period ERROR {}", ++args);
-    LOG_ERROR(mluop::log::LogModule::GenCase, "exit-period ERROR {}", ++args);
-    if (args != 0) std::abort();
-    LOG_INFO("exit-period INFO");
-    LOG_DEBUG1("exit-period DEBUG1 {}", 1);
+    // 入口必须先关闭，即使工作线程仍持有引擎，也不能接受新日志。
+    checkClosed();
+    resume.set_value();
+    worker.join();
+    checkClosed();
+
+    std::ifstream file(log_path);
+    const std::string actual((std::istreambuf_iterator<char>(file)), {});
+    std::remove(log_path);
+    const char* expected = use_callback
+                               ? "main-log-hello\nin-flight callback 42\n"
+                               : "main-log-hello\nin-flight fmt 7\n";
+    if (actual != expected || callbacks != (use_callback ? 1 : 0)) {
+      std::fprintf(stderr, "Callbacks: %d, unexpected log contents: %s\n",
+                   callbacks, actual.c_str());
+      std::abort();
+    }
   }
 };
-EarlyLogger g_early;  // main 前构造 → 比 LogEngine 晚析构
 
-int main() {
+// 在 main 前构造，按逆序在单例释放引用后才恢复工作线程。
+EarlyLogger early;
+
+struct DelayedValue {};
+std::ostream& operator<<(std::ostream& out, DelayedValue) {
+  early.pause();
+  return out << 7;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc == 2 && std::strcmp(argv[1], "--no-callback") == 0) {
+    early.use_callback = false;
+  } else if (argc != 1) {
+    std::abort();
+  }
+  // 固定环境：不受运行目录外部的 MLUOP_LOG_* 干扰。
+  setenv("MLUOP_LOG_ONLY_SHOW", "1", 1);
+  setenv("MLUOP_LOG_MODULE_LEVELS", "gen_case=INFO", 1);
+  const int fd = mkstemp(log_path);
+  if (fd == -1) std::abort();
+  close(fd);
   mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG4);
-  LOG_ERROR("main-log-hello");  // 触发引擎构造 + 正常打一条
-  std::fflush(stdout);
-  return 0;  // 退出：先 ~LogEngine（flag=0），再 ~g_early（打 FMT，被拦）
+  mluOpSetLogFile(log_path);
+  LOG_ERROR("main-log-hello");
+
+  if (early.use_callback) {
+    mluOpSetLogCallback([](int level, const char*, const char* body) {
+      if (level != MLUOP_LOG_LEVEL_ERROR ||
+          std::strcmp(body, "in-flight callback 42") != 0) {
+        std::abort();
+      }
+      ++early.callbacks;
+      early.pause();
+    });
+    early.worker = std::thread([] { LOG_ERROR("in-flight callback {}", 42); });
+  } else {
+    early.worker = std::thread([] {
+      LOG_INFO(LogModule::GenCase, "in-flight fmt {}",
+               fmt::streamed(DelayedValue{}));
+    });
+  }
+  waitFor(early.entered);
+  return 0;
 }
