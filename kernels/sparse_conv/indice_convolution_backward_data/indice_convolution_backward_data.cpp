@@ -28,6 +28,7 @@
 #include "core/cnnl_helper.h"
 #include "core/context.h"
 #include "core/gen_case.h"
+#include "core/runtime/device.h"
 #include "kernels/sparse_conv/get_indice_pairs/get_indice_pairs_structs.h"
 #include "mlu_op.h"
 
@@ -617,6 +618,35 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardData(
     dyc = filters_desc->getDimIndex(_dim - 1);
   }
   int K = kd * kh * kw;
+  const bool direct_add = handle->arch == MLUOP_MTP617 &&
+                          input_grad_desc->getDtype() == MLUOP_DTYPE_FLOAT;
+  const auto layout = filters_desc->getLayout();
+  const int rows_in = input_grad_desc->getDimIndex(0);
+  const int rows_out = output_grad_desc->getDimIndex(0);
+  if (direct_add && filters_desc->getDim() == 4 &&
+      (layout == MLUOP_LAYOUT_HWCN || layout == MLUOP_LAYOUT_NHWC) && K <= 16 &&
+      rows_in <= 128 && rows_out <= 128 && dxc <= 64 && dyc <= 64 &&
+      K * dxc * dyc <= 16384) {
+    SmallIndiceGradParams params = {};
+    params.rows_in = rows_in;
+    params.rows_out = rows_out;
+    params.dxc = dxc;
+    params.dyc = dyc;
+    params.offsets = K;
+    params.hwcn = layout == MLUOP_LAYOUT_HWCN;
+    for (int i = 0; i < K; ++i) {
+      params.counts[i] = static_cast<int>(indice_num[i]);
+    }
+    const int cores = mluop::runtime::getCoreNumOfEachUnionCapability(handle) *
+                      mluop::runtime::getClusterLimitCapability(handle);
+    cnrtDim3_t dim = {1, 1, 1};
+    dim.y = std::min(rows_in, cores);
+    CHECK_RETURN(api_name,
+                 KernelSmallIndiceGrad(dim, handle->queue, output_grad, filters,
+                                       indice_pairs, input_grad, params));
+    GEN_CASE_END();
+    return MLUOP_STATUS_SUCCESS;
+  }
   int cal_dwidth = mluOpDataTypeBytes(filters_desc->getDtype());
   uint64_t filter_transpose_size = 0, output_grad_condence_size = 0,
            input_grad_condence_size = 0;
@@ -848,28 +878,31 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardData(
     CALL_CNNL(cnnlDestroyMatMulDescriptor(matmul_desc));
     CALL_CNNL(cnnlDestroyMatMulAlgo(matmul_algo));
 
-    // fill workspace_input_grad_tmp
-    uint64_t input_grad_tmp_workspace_size =
-        mluOpGetTensorElementNum(input_grad_desc) *
-        mluOpDataTypeBytes(input_grad_desc->getDtype());
-    if (kk_count == 0) {
-      workspace_input_grad_tmp = workspace_base;
-      workspace_base += input_grad_tmp_workspace_size;
-      // as input_grad tmp space, because add_n does not support inplace
-      input_grad_tmp = workspace_base;
-      workspace_base += input_grad_tmp_workspace_size;
-    }
-    DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle, cnnl_handle);
-    DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(input_grad_desc,
-                                                 cnnl_output_desc);
-    CALL_CNNL(cnnlFill_v3(cnnl_handle, CNNL_POINTER_MODE_HOST, &fill_value,
-                          cnnl_output_desc, workspace_input_grad_tmp));
-    if (kk_count == 0) {
+    // On MTP617 scatter directly into the zero-initialized accumulator.
+    if (!direct_add) {
+      // fill workspace_input_grad_tmp
+      uint64_t input_grad_tmp_workspace_size =
+          mluOpGetTensorElementNum(input_grad_desc) *
+          mluOpDataTypeBytes(input_grad_desc->getDtype());
+      if (kk_count == 0) {
+        workspace_input_grad_tmp = workspace_base;
+        workspace_base += input_grad_tmp_workspace_size;
+        // as input_grad tmp space, because add_n does not support inplace
+        input_grad_tmp = workspace_base;
+        workspace_base += input_grad_tmp_workspace_size;
+      }
+      DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle, cnnl_handle);
+      DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(input_grad_desc,
+                                                   cnnl_output_desc);
       CALL_CNNL(cnnlFill_v3(cnnl_handle, CNNL_POINTER_MODE_HOST, &fill_value,
-                            cnnl_output_desc, input_grad_tmp));
+                            cnnl_output_desc, workspace_input_grad_tmp));
+      if (kk_count == 0) {
+        CALL_CNNL(cnnlFill_v3(cnnl_handle, CNNL_POINTER_MODE_HOST, &fill_value,
+                              cnnl_output_desc, input_grad_tmp));
+      }
+      DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
+      DESTROY_CNNL_HANDLE(cnnl_handle);
     }
-    DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
-    DESTROY_CNNL_HANDLE(cnnl_handle);
 
     // scatter input_grad
     uint64_t scatter_indices_offset =
@@ -887,11 +920,13 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardData(
       DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(input_grad_desc,
                                                    cnnl_output_desc);
 
-      CALL_CNNL(cnnlScatterNd_v2(cnnl_handle, CNNL_SCATTERND_UPDATE,
-                                 cnnl_indices_desc, scatter_indices,
-                                 cnnl_updates_desc, input_grad_condence,
-                                 cnnl_input_desc, workspace_input_grad_tmp,
-                                 cnnl_output_desc, workspace_input_grad_tmp));
+      void *scatter_dst = direct_add ? input_grad : workspace_input_grad_tmp;
+      const cnnlScatterNdMode_t mode =
+          direct_add ? CNNL_SCATTERND_ADD : CNNL_SCATTERND_UPDATE;
+      CALL_CNNL(cnnlScatterNd_v2(cnnl_handle, mode, cnnl_indices_desc,
+                                 scatter_indices, cnnl_updates_desc,
+                                 input_grad_condence, cnnl_input_desc,
+                                 scatter_dst, cnnl_output_desc, scatter_dst));
       DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_indices_desc);
       DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_updates_desc);
       DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_input_desc);
@@ -899,28 +934,29 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardData(
       DESTROY_CNNL_HANDLE(cnnl_handle);
     }
 
-    // add workspace_input_grad_tmp tensor back to input_grad
-    if (kk_count == 0) {
-      workspace_addn = workspace_base;
-    }
-    void *addn_array[2] = {reinterpret_cast<void *>(workspace_input_grad_tmp),
-                           input_grad};
-    if ((kk_count_total - kk_count) % 2 == 1) {
-      // including the last loop
-      // the last output ptr must be input_grad to avoid extra cnnlCopy
-      addn_array[1] = (void *)input_grad_tmp;
-      input_grad_result_ptr = (int8_t *)input_grad;
-      VLOG(5) << "workspace_input_grad_tmp + input_grad_tmp => input_grad";
-    } else {
-      addn_array[1] = input_grad;
-      input_grad_result_ptr = (int8_t *)input_grad_tmp;
-      VLOG(5) << "workspace_input_grad_tmp + input_grad     => input_grad_tmp";
-    }
+    if (!direct_add) {
+      // add workspace_input_grad_tmp tensor back to input_grad
+      if (kk_count == 0) {
+        workspace_addn = workspace_base;
+      }
+      void *addn_array[2] = {reinterpret_cast<void *>(workspace_input_grad_tmp),
+                             input_grad};
+      if ((kk_count_total - kk_count) % 2 == 1) {
+        // including the last loop
+        // the last output ptr must be input_grad to avoid extra cnnlCopy
+        addn_array[1] = (void *)input_grad_tmp;
+        input_grad_result_ptr = (int8_t *)input_grad;
+        VLOG(5) << "workspace_input_grad_tmp + input_grad_tmp => input_grad";
+      } else {
+        addn_array[1] = input_grad;
+        input_grad_result_ptr = (int8_t *)input_grad_tmp;
+        VLOG(5)
+            << "workspace_input_grad_tmp + input_grad     => input_grad_tmp";
+      }
 
-    size_t addn_workspace_size = 0;
-    uint32_t addn_num = 2;
+      size_t addn_workspace_size = 0;
+      uint32_t addn_num = 2;
 
-    {
       DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle, cnnl_handle);
       cnnlTensorDescriptor_t *cnnl_input_descs =
           (cnnlTensorDescriptor_t *)malloc(sizeof(cnnlTensorDescriptor_t) *
