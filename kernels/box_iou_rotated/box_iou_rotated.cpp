@@ -43,7 +43,7 @@ static void policyFunc(const mluOpHandle_t handle, cnrtDim3_t *k_dim,
     k_dim->x = 1;
     k_dim->y = 1;
     k_dim->z = 1;
-    VLOG(5) << "Launch Kernel MLUKernelBoxIouRotated in BLOCK type";
+    LOG_DEBUG3("Launch Kernel MLUKernelBoxIouRotated in BLOCK type");
     return;
   }
 
@@ -62,7 +62,7 @@ static void policyFunc(const mluOpHandle_t handle, cnrtDim3_t *k_dim,
     *k_type = cnrtFuncTypeBlock;
     k_dim->x = 1;
     k_dim->y = 1;
-    VLOG(5) << "Launch Kernel MLUKernelBoxIouRotated in BLOCK type";
+    LOG_DEBUG3("Launch Kernel MLUKernelBoxIouRotated in BLOCK type");
     return;
   }
   // aligned = false, always partition on num_box1, when >
@@ -76,7 +76,7 @@ static void policyFunc(const mluOpHandle_t handle, cnrtDim3_t *k_dim,
       k_dim->y = std::min(k_dim->y, use_cluster_num);
     }
   }
-  VLOG(5) << "Launch Kernel MLUKernelBoxIouRotated in UNION1 type";
+  LOG_DEBUG3("Launch Kernel MLUKernelBoxIouRotated in UNION1 type");
 }
 
 mluOpStatus_t MLUOP_WIN_API
@@ -194,7 +194,7 @@ mluOpBoxIouRotated(mluOpHandle_t handle, const int mode, const bool aligned,
 
   // 0-element check, after dim and shape check
   if (box1_desc->getDimIndex(0) * box2_desc->getDimIndex(0) == 0) {
-    VLOG(5) << "[mluOpBoxIouRotated] Skip zero element boxes.";
+    LOG_DEBUG3("[mluOpBoxIouRotated] Skip zero element boxes.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -235,8 +235,8 @@ mluOpBoxIouRotated(mluOpHandle_t handle, const int mode, const bool aligned,
   cnrtFunctionType_t k_type;
   policyFunc(handle, &k_dim, &k_type, aligned, num_box1, num_box2);
 
-  VLOG(5) << "[mluOpBoxIouRotated] launch kernel policyFunc[" << k_dim.x << ", "
-          << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3("[mluOpBoxIouRotated] launch kernel policyFunc[{}, {}, {}].",
+             k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN("[mluOpBoxIouRotated]",
                (KernelBoxIouRotated(k_dim, k_type, handle->queue,
                                     box1_desc->getDtype(), box1, box2, ious,

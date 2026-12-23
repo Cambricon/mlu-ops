@@ -84,8 +84,8 @@ mluOpLog(mluOpHandle_t handle, const mluOpComputationPreference_t prefer,
   cnrtFunctionType_t k_type;
   cnrtDim3_t k_dim;
   unaryOpPolicyFunc(handle, &k_dim, &k_type, x_desc);
-  VLOG(5) << "[mluOp] Launch [" << k_type << ", " << k_dim.x << ", " << k_dim.y
-          << ", " << k_dim.z << "]";
+  LOG_DEBUG3("[mluOp] Launch [{}, {}, {}, {}]", static_cast<int>(k_type),
+             k_dim.x, k_dim.y, k_dim.z);
 
   if (base != mluOpLogBase_t::MLUOP_LOG_E &&
       base != mluOpLogBase_t::MLUOP_LOG_2 &&
@@ -100,7 +100,7 @@ mluOpLog(mluOpHandle_t handle, const mluOpComputationPreference_t prefer,
   float coef = getBaseFactor(handle, base);
 
   size_t element_num = mluOpGetTensorElementNum(x_desc);
-  VLOG(5) << "kernel Kernel3StagePipelineLog.";
+  LOG_DEBUG3("kernel Kernel3StagePipelineLog.");
   CHECK_RETURN(
       "[mluOpLog] ",
       (Kernel3StagePipelineLog(k_dim, k_type, handle->queue, x_desc->getDtype(),

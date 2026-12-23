@@ -61,8 +61,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpLgamma(mluOpHandle_t handle,
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   unaryOpPolicyFunc(handle, &k_dim, &k_type, x_desc);
-  VLOG(5) << "[mluOpLgamma] launch kernel policyFUnc[" << k_dim.x << ", "
-          << k_dim.y << ", " << k_dim.z << "]";
+  LOG_DEBUG3("[mluOpLgamma] launch kernel policyFUnc[{}, {}, {}]", k_dim.x,
+             k_dim.y, k_dim.z);
 
   size_t element_num = mluOpGetTensorElementNum(x_desc);
   if (handle->arch < MLUOP_MLU370) {
@@ -75,7 +75,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpLgamma(mluOpHandle_t handle,
     if_stride_kernel = true;
   }
   if (if_stride_kernel) {
-    VLOG(5) << "kernel Kernel3StagePipelineWithStrideLgamma";
+    LOG_DEBUG3("kernel Kernel3StagePipelineWithStrideLgamma");
     PARAM_CHECK("[mluOpLgamma]", x_desc->getDim() <= MLUOP_DIM_MAX);
     mluop::TensorShape x_shape;
     mluop::TensorShape y_shape;
@@ -86,7 +86,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpLgamma(mluOpHandle_t handle,
                      k_dim, k_type, handle->queue, x_desc->getDtype(), x,
                      x_shape, y, y_shape, element_num));
   } else {
-    VLOG(5) << "kernel Kernel3StagePipelineLgamma.";
+    LOG_DEBUG3("kernel Kernel3StagePipelineLgamma.");
     CHECK_RETURN("[mluOpLgamma]", Kernel3StagePipelineLgamma(
                                       k_dim, k_type, handle->queue,
                                       x_desc->getDtype(), x, y, element_num));

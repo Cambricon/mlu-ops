@@ -170,8 +170,8 @@ mluOpStatus_t voxelizationParamCheck(
       *is_zero_element = true;
     }
   } else {
-    VLOG(5) << "[mluOpVoxelization] Currently, Non-deterministic mode not "
-               "supported.";
+    LOG_DEBUG3(
+        "[mluOpVoxelization] Currently, Non-deterministic mode not supported.");
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -210,7 +210,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetVoxelizationWorkspaceSize(
   }
 
   if (is_zero_element == true) {
-    VLOG(5) << "[mluOpVoxelization] Skip output zero element tensor.";
+    LOG_DEBUG3("[mluOpVoxelization] Skip output zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -263,7 +263,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpVoxelization(
   }
 
   if (is_zero_element == true) {
-    VLOG(5) << "[mluOpVoxelization] Skip output zero element tensor.";
+    LOG_DEBUG3("[mluOpVoxelization] Skip output zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -331,13 +331,13 @@ mluOpStatus_t MLUOP_WIN_API mluOpVoxelization(
     DESTROY_CNNL_HANDLE(cnnl_handle);
   }
 
-  VLOG(5) << "Launch Kernel KernelDynamicVoxelize.";
+  LOG_DEBUG3("Launch Kernel KernelDynamicVoxelize.");
   CHECK_RETURN(
       "[DynamicVoxelize]",
       KernelDynamicVoxelize(k_dim, k_type, handle->queue, points, voxel_size,
                             coors_range, temp_coors, num_points, num_features));
 
-  VLOG(5) << "Launch Kernel KernelPoint2Voxel.";
+  LOG_DEBUG3("Launch Kernel KernelPoint2Voxel.");
   CHECK_RETURN("[Point2Voxel]",
                KernelPoint2Voxel(k_dim, k_type, handle->queue, temp_coors,
                                  point_to_pointidx, point_to_voxelidx,
@@ -348,7 +348,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpVoxelization(
   policyFuncCalcPointsPerVoxel(handle, num_points, &k_dim_calc_points_per_voxel,
                                &k_type_calc_points_per_voxel);
 
-  VLOG(5) << "Launch Kernel KernelCalcPointsPerVoxel.";
+  LOG_DEBUG3("Launch Kernel KernelCalcPointsPerVoxel.");
   CHECK_RETURN(
       "[CalcPointsPerVoxel]",
       KernelCalcPointsPerVoxel(
@@ -356,7 +356,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpVoxelization(
           handle->queue, point_to_pointidx, point_to_voxelidx, coor_to_voxelidx,
           num_points_per_voxel, voxel_num, max_voxels, num_points));
 
-  VLOG(5) << "Launch Kernel KernelAssignVoxelsCoors.";
+  LOG_DEBUG3("Launch Kernel KernelAssignVoxelsCoors.");
   CHECK_RETURN(
       "[AssignVoxelsCoors]",
       KernelAssignVoxelsCoors(k_dim, k_type, handle->queue, points, temp_coors,

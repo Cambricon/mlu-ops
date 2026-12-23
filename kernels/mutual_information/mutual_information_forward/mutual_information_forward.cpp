@@ -229,13 +229,13 @@ static mluOpStatus_t checkTensorPtr(
   if (S > 0) {
     PARAM_CHECK(API_NAME, px != nullptr);
   } else {
-    VLOG(5) << API_NAME << " px.shape[1] is zero.";
+    LOG_DEBUG3("{} px.shape[1] is zero.", API_NAME);
   }
 
   if (T > 0) {
     PARAM_CHECK(API_NAME, py != nullptr);
   } else {
-    VLOG(5) << API_NAME << " py.shape[2] is zero.";
+    LOG_DEBUG3("{} py.shape[2] is zero.", API_NAME);
   }
 
   PARAM_CHECK(API_NAME, p != nullptr);
@@ -243,10 +243,10 @@ static mluOpStatus_t checkTensorPtr(
 
   if (nullptr != opt_boundary_desc && nullptr != opt_boundary) {
     has_boundary = true;
-    VLOG(5) << API_NAME << " opt_boundary is not NULL.";
+    LOG_DEBUG3("{} opt_boundary is not NULL.", API_NAME);
   } else if (nullptr == opt_boundary_desc && nullptr == opt_boundary) {
     has_boundary = false;
-    VLOG(5) << API_NAME << " opt_boundary is NULL.";
+    LOG_DEBUG3("{} opt_boundary is NULL.", API_NAME);
   } else {
     LOG_ERROR(
         "{} opt_boundary_desc and opt_boundary must both be NULL, or "
@@ -330,8 +330,8 @@ static mluOpStatus_t mutualInformationForwardParamCheck(
   // 8. check zero element.
   if (0 == B) {
     zero_element = true;
-    VLOG(5) << API_NAME
-            << " Skip zero element tensor when px.shape[0] is zero.";
+    LOG_DEBUG3("{} Skip zero element tensor when px.shape[0] is zero.",
+               API_NAME);
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -391,8 +391,9 @@ static mluOpStatus_t launchMutualInformationForward3PipelineKernel(
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   policyFunc3Pipeline(handle, &k_dim, &k_type, B);
-  VLOG(5) << "Launch Kernel 3PipelineMutualInformationForward<<<Block "
-          << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << ">>>";
+  LOG_DEBUG3(
+      "Launch Kernel 3PipelineMutualInformationForward<<<Block {}, {}, {}>>>",
+      k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN("[MutualInformationForward]",
                kernel3PipelineMutualInformationForward(
                    k_dim, k_type, handle->queue, B, S, T, px, py, has_boundary,
@@ -656,7 +657,7 @@ static mluOpStatus_t launchMutualInformationForwardDefaultKernel(
   // :| N3| N4| N5| N6|
   // -|---------------|
 
-  VLOG(5) << "Current arch Max square N size is " << max_N_size;
+  LOG_DEBUG3("Current arch Max square N size is {}", max_N_size);
 
   int job_diag_num;  // number of default kernel launch steps by diagonal
   int s_block_size, t_block_size, s_repeat, t_repeat, s_remainder, t_remainder;
@@ -679,7 +680,7 @@ static mluOpStatus_t launchMutualInformationForwardDefaultKernel(
   cnDeviceGetAttribute(&task_dim_x_limit,
                        CN_DEVICE_ATTRIBUTE_MAX_BLOCK_TASK_DIM_X,
                        handle->device);
-  VLOG(5) << "Current arch MAX_BLOCK_TASK_DIM_X is " << task_dim_x_limit;
+  LOG_DEBUG3("Current arch MAX_BLOCK_TASK_DIM_X is {}", task_dim_x_limit);
 
   // 3. Traverse step_i from 0 to (job_diag_num - 1)
   for (int step_i = 0; step_i < job_diag_num; step_i++) {
@@ -694,9 +695,10 @@ static mluOpStatus_t launchMutualInformationForwardDefaultKernel(
       k_dim.y = k_dim.y * task_dim_change;
     }
 
-    VLOG(5) << "Launch Kernel DefaultMutualInformationForward<<< step "
-            << step_i << " of Batch Block: " << k_dim.x << ", " << k_dim.y
-            << ", " << k_dim.z << ">>>";
+    LOG_DEBUG3(
+        "Launch Kernel DefaultMutualInformationForward<<< step {} of Batch "
+        "Block: {}, {}, {}>>>",
+        step_i, k_dim.x, k_dim.y, k_dim.z);
     CHECK_RETURN("[MutualInformationForward]",
                  kernelDefaultMutualInformationForward(
                      k_dim, k_type, handle->queue, B, S, T, step_i,

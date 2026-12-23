@@ -381,9 +381,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiPointPool3d(
   cnrtFunctionType_t k_type = cnrtFuncTypeUnion1;
 
   if (boxes_num <= 10240) {
-    VLOG(5) << "Launch Kernel KernelRoipointPool3d<<<Union" << k_type / CORE_DIM
-            << ", " << k_dims.x << ", " << k_dims.y << ", " << k_dims.z
-            << ">>>";
+    LOG_DEBUG3("Launch Kernel KernelRoipointPool3d<<<Union{}, {}, {}, {}>>>",
+               k_type / CORE_DIM, k_dims.x, k_dims.y, k_dims.z);
     CHECK_RETURN("[RoipointPool3d]",
                  KernelRoipointPool3d(
                      k_dims, k_type, handle->queue, points_desc->getDtype(),
@@ -392,9 +391,10 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiPointPool3d(
                      (int8_t *)point_features_transpose, (int8_t *)boxes3d,
                      (int8_t *)pooled_features, (int8_t *)pooled_empty_flag));
   } else {
-    VLOG(5) << "Launch Kernel KernelRoipointPool3dLargeBoxesNum<<<Union"
-            << k_type / CORE_DIM << ", " << k_dims.x << ", " << k_dims.y << ", "
-            << k_dims.z << ">>>";
+    LOG_DEBUG3(
+        "Launch Kernel KernelRoipointPool3dLargeBoxesNum<<<Union{}, {}, {}, "
+        "{}>>>",
+        k_type / CORE_DIM, k_dims.x, k_dims.y, k_dims.z);
     CHECK_RETURN("[RoipointPool3dLargeBoxesNum]",
                  KernelRoipointPool3dLargeBoxesNum(
                      k_dims, k_type, handle->queue, points_desc->getDtype(),

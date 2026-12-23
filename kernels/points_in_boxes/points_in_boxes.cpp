@@ -199,7 +199,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpPointsInBoxes(
   if (mluOpGetTensorElementNum(points_desc) == 0 ||
       mluOpGetTensorElementNum(boxes_desc) == 0 ||
       mluOpGetTensorElementNum(points_indices_desc) == 0) {
-    VLOG(5) << "[mluOpPointsInBoxes] Skip zero element tensor.";
+    LOG_DEBUG3("[mluOpPointsInBoxes] Skip zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -231,8 +231,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpPointsInBoxes(
     GEN_CASE_TEST_PARAM_NEW(true, true, false, 3e-3, 3e-3, 0);
   }
   // generate points_in_boxes prototxt end!
-  VLOG(5) << "[[mluOpPointsInBoxes]] Launch Kernel "
-             "KernelPointsInBoxes.";
+  LOG_DEBUG3("[[mluOpPointsInBoxes]] Launch Kernel KernelPointsInBoxes.");
   CHECK_RETURN("[mluOpPointsInBoxes]",
                KernelPointsInBoxes(
                    k_dim, k_type, handle->queue, points_desc->getDimIndex(0),

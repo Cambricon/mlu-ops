@@ -85,8 +85,8 @@ mluOpStatus_t selectFFTStrategy(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
     // strategy_status: 0 means select MLUOP_FUNC_STOCKHAM, 1 means selelct
     // COOLEY_TUKEY,
     //                  -1 means still select CNFFT_FUNC_MATMUL.
-    VLOG(5) << "signal_length: " << fft_plan->n[0];
-    VLOG(5) << "batch: " << fft_plan->batch;
+    LOG_DEBUG3("signal_length: {}", fft_plan->n[0]);
+    LOG_DEBUG3("batch: {}", fft_plan->batch);
     int strategy_status = findFFTOptLimit(
         handle, fft_plan->n[0], fft_plan->batch, fft_plan->m, fft_plan->L,
         fft_plan->s, fft_plan->L_sub, find_stockham);
@@ -1003,7 +1003,7 @@ mluOpStatus_t MLUOP_WIN_API fftTwoStepFactor(mluOpHandle_t handle,
             if (n <= 64) {
               r = n;
             } else {
-              VLOG(5) << "n " << n;
+              LOG_DEBUG3("n {}", n);
               int *cur_facbuf = &facbuf[small_factors_offset];
               searchLargeRadix(handle, fft_plan, r, cur_facbuf, stage_num + 1,
                                n, is_row_major);
@@ -2580,12 +2580,12 @@ mluOpStatus_t MLUOP_WIN_API mluOpMakeFFTPlanMany(
   fft_plan->output_dtype = output_desc->getDtype();
   fft_plan->execution_dtype = input_desc->getOnchipDtype();
 
-  VLOG(5) << "input data type: "
-          << mluOpGetNameOfDataType(fft_plan->input_dtype);
-  VLOG(5) << "output data type: "
-          << mluOpGetNameOfDataType(fft_plan->output_dtype);
-  VLOG(5) << "execution data type: "
-          << mluOpGetNameOfDataType(fft_plan->execution_dtype);
+  LOG_DEBUG3("input data type: {}",
+             mluOpGetNameOfDataType(fft_plan->input_dtype));
+  LOG_DEBUG3("output data type: {}",
+             mluOpGetNameOfDataType(fft_plan->output_dtype));
+  LOG_DEBUG3("execution data type: {}",
+             mluOpGetNameOfDataType(fft_plan->execution_dtype));
 
   switch (fft_plan->fft_type) {
     // r2c
@@ -2727,7 +2727,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMakeFFTPlanMany(
     int n0 = n[0];
     int n1 = n[1];
     int r = 0;
-    VLOG(5) << "n0 " << n0 << "n1 " << n1;
+    LOG_DEBUG3("n0 {} n1 {}", n0, n1);
     while (n0 > 1) {
       for (r = 64; r > 1; r--) {
         if (n0 % r == 0) {
@@ -2840,7 +2840,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMakeFFTPlanMany(
                                          output_desc, rank, n);
 
         } else {
-          VLOG(5) << "into make IRFFT1d Policy";
+          LOG_DEBUG3("into make IRFFT1d Policy");
           status = makeRFFT1dPolicy(handle, fft_plan);
         }
       } else if (rank == 2) {
@@ -2856,7 +2856,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMakeFFTPlanMany(
                                          output_desc, rank, n);
 
         } else {
-          VLOG(5) << "into make IRFFT1d Policy";
+          LOG_DEBUG3("into make IRFFT1d Policy");
           status = makeIRFFT1dPolicy(handle, fft_plan);
         }
       } else if (rank == 2) {
@@ -2866,7 +2866,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMakeFFTPlanMany(
     }; break;
     case CNFFT_COMPLEX_HALF2COMPLEX_HALF:
     case CNFFT_COMPLEX_FLOAT2COMPLEX_FLOAT: {
-      VLOG(5) << "rank " << rank;
+      LOG_DEBUG3("rank {}", rank);
       if (rank == 1) {
         if (fft_plan->prime == 0 || fft_plan->bluestein_fft) {
           status = mluOpMakeFFTPlanC2C1D(handle, fft_plan, input_desc,
@@ -2875,7 +2875,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMakeFFTPlanMany(
           status = makeFFT1dPolicy(handle, fft_plan);
         }
       } else if (rank == 2) {
-        VLOG(5) << "into make FFT2d Policy";
+        LOG_DEBUG3("into make FFT2d Policy");
         status = mluOpMakeFFTPlanC2C2D(handle, fft_plan, input_desc,
                                        output_desc, rank, n);
       }
@@ -2889,14 +2889,14 @@ mluOpStatus_t MLUOP_WIN_API mluOpMakeFFTPlanMany(
   *reservespace_size = fft_plan->reservespace_size;
   *workspace_size = fft_plan->workspace_size;
 
-  VLOG(5) << "mluOpMakeFFTPlanMany finished";
+  LOG_DEBUG3("mluOpMakeFFTPlanMany finished");
 
   return MLUOP_STATUS_SUCCESS;
 }
 
 mluOpStatus_t destroyRFFT1dReserveArea(mluOpFFTPlan_t fft_plan,
                                        const std::string api) {
-  VLOG(5) << "setRFFT1dReserveArea";
+  LOG_DEBUG3("setRFFT1dReserveArea");
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
   if (!fft_plan->prime) {
     CNRT_CHECK(cnrtFreeHost(fft_plan->factors));
@@ -3114,11 +3114,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpExecFFT(mluOpHandle_t handle,
   const std::string exec_api = "[mluOpExecFFT]";
   PARAM_CHECK_NE(exec_api, handle, NULL);
   PARAM_CHECK_NE(exec_api, fft_plan, NULL);
-  VLOG(5) << "input contiguous ? " << fft_plan->is_input_contiguous;
-  VLOG(5) << "output contiguous ? " << fft_plan->is_output_contiguous;
+  LOG_DEBUG3("input contiguous ? {:d}", fft_plan->is_input_contiguous);
+  LOG_DEBUG3("output contiguous ? {:d}", fft_plan->is_output_contiguous);
 
   if (fft_plan->batch == 0) {
-    VLOG(5) << "[mluOpExecFFT] Skip zero element tensor";
+    LOG_DEBUG3("[mluOpExecFFT] Skip zero element tensor");
     return MLUOP_STATUS_SUCCESS;
   }
   // generate mluOpFFTExec prototxt start!
@@ -3153,7 +3153,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpExecFFT(mluOpHandle_t handle,
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
 
   bool is_in_place = (input == output);
-  VLOG(5) << exec_api << ": in place ? " << is_in_place;
+  LOG_DEBUG3("{}: in place ? {:d}", exec_api, is_in_place);
 
   if (fft_plan->rank == 2 &&
       (mluop::strideCaseWithNotConsistentDense(1, fft_plan->input_desc) ||

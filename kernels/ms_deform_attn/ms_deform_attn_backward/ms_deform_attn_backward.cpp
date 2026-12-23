@@ -374,7 +374,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnBackward(
     GEN_CASE_END();
     return MLUOP_STATUS_SUCCESS;
   }
-  VLOG(5) << "[mluOpMsDeformAttnBackward] cnnlFill_v3 start.";
+  LOG_DEBUG3("[mluOpMsDeformAttnBackward] cnnlFill_v3 start.");
   uint64_t fill_value = 0x0;
 
   {
@@ -407,7 +407,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnBackward(
     DESTROY_CNNL_HANDLE(cnnl_handle);
   }
 
-  VLOG(5) << "[mluOpMsDeformAttnBackward] cnnlFill_v3 end.";
+  LOG_DEBUG3("[mluOpMsDeformAttnBackward] cnnlFill_v3 end.");
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   const int32_t spatial_size = value_desc->getDimIndex(1);
@@ -419,13 +419,13 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnBackward(
   const int32_t num_points = attn_weight_desc->getDimIndex(4);
   // generate mluOpMsDeformAttnBackward prototxt start!
 
-  VLOG(5) << "[mluOpMsDeformAttnBackward]        batch: " << batch;
-  VLOG(5) << "[mluOpMsDeformAttnBackward]     channels: " << channels;
-  VLOG(5) << "[mluOpMsDeformAttnBackward]    num_query: " << num_query;
-  VLOG(5) << "[mluOpMsDeformAttnBackward]    num_heads: " << num_heads;
-  VLOG(5) << "[mluOpMsDeformAttnBackward]   num_levels: " << num_levels;
-  VLOG(5) << "[mluOpMsDeformAttnBackward]   num_points: " << num_points;
-  VLOG(5) << "[mluOpMsDeformAttnBackward] spatial_size: " << spatial_size;
+  LOG_DEBUG3("[mluOpMsDeformAttnBackward]        batch: {}", batch);
+  LOG_DEBUG3("[mluOpMsDeformAttnBackward]     channels: {}", channels);
+  LOG_DEBUG3("[mluOpMsDeformAttnBackward]    num_query: {}", num_query);
+  LOG_DEBUG3("[mluOpMsDeformAttnBackward]    num_heads: {}", num_heads);
+  LOG_DEBUG3("[mluOpMsDeformAttnBackward]   num_levels: {}", num_levels);
+  LOG_DEBUG3("[mluOpMsDeformAttnBackward]   num_points: {}", num_points);
+  LOG_DEBUG3("[mluOpMsDeformAttnBackward] spatial_size: {}", spatial_size);
 
   mluOpDeformAttnBackwardKernelPolicy_t kernelPolicy =
       msDeformAttnBackwardPolicyFunc(handle, channels, num_levels, num_points,
@@ -435,9 +435,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnBackward(
              kernelPolicy);
   switch (kernelPolicy) {
     case MLUOP_MS_DEFORM_ATTN_BACKWARD_FAST: {
-      VLOG(5) << "Launch Kernel MsDeformAttnBackwardFast<<<Union"
-              << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-              << k_dim.z << ">>>";
+      LOG_DEBUG3(
+          "Launch Kernel MsDeformAttnBackwardFast<<<Union{}, {}, {}, {}>>>",
+          k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
       CHECK_RETURN(
           "[MsDeformAttnBackwardFast]",
           KernelMsDeformAttnBackwardFast(
@@ -449,9 +449,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnBackward(
               (float *)grad_attn_weight));
     } break;
     case MLUOP_MS_DEFORM_ATTN_BACKWARD_DEFAULT: {
-      VLOG(5) << "Launch Kernel MsDeformAttnBackwardDefault<<<Union"
-              << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-              << k_dim.z << ">>>";
+      LOG_DEBUG3(
+          "Launch Kernel MsDeformAttnBackwardDefault<<<Union{}, {}, {}, {}>>>",
+          k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
       CHECK_RETURN(
           "[MsDeformAttnBackwardDefault]",
           KernelMsDeformAttnBackwardDefault(
@@ -463,9 +463,10 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnBackward(
               (float *)grad_attn_weight));
     } break;
     case MLUOP_MS_DEFORM_ATTN_BACKWARD_SMALL_CHANNEL: {
-      VLOG(5) << "Launch Kernel MsDeformAttnBackwardSmallChannels<<<Union"
-              << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-              << k_dim.z << ">>>";
+      LOG_DEBUG3(
+          "Launch Kernel MsDeformAttnBackwardSmallChannels<<<Union{}, {}, {}, "
+          "{}>>>",
+          k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
       CHECK_RETURN(
           "[MsDeformAttnBackwardSmallChannels]",
           KernelMsDeformAttnBackwardSmallChannels(
@@ -477,7 +478,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnBackward(
               (float *)grad_attn_weight));
     }
     default: {
-      VLOG(5) << "Not Implemented.";
+      LOG_DEBUG3("Not Implemented.");
     }
   }
 

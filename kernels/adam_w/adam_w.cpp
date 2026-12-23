@@ -298,8 +298,8 @@ mluOpAdamW(mluOpHandle_t handle, const mluOpAdamWDescriptor_t adamw_desc,
       return MLUOP_STATUS_ARCH_MISMATCH;
     }
     case cnrtFuncTypeUnion1: {
-      VLOG(5) << "Launch Kernel KernelApplyAdamW<<<Union" << k_type / CORE_DIM
-              << ", " << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << ">>>";
+      LOG_DEBUG3("Launch Kernel KernelApplyAdamW<<<Union{}, {}, {}, {}>>>",
+                 k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
       CHECK_RETURN(
           "[mluOpAdamW]",
           KernelApplyAdamW(k_dim, k_type, handle->queue, (void *)param,

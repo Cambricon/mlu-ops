@@ -189,7 +189,7 @@ mluOpStatus_t mluOpPriorBox(
   }
   if ((mluOpGetTensorElementNum(output_desc)) == 0 ||
       (mluOpGetTensorElementNum(var_desc)) == 0) {
-    VLOG(5) << api << " Input skip zero element tensor..";
+    LOG_DEBUG3("{} Input skip zero element tensor..", api);
     return MLUOP_STATUS_SUCCESS;
   }
   // check ptr
@@ -263,8 +263,8 @@ mluOpStatus_t mluOpPriorBox(
   cnrtDim3_t k_dim_box;
   cnrtFunctionType_t k_type;
   policyFuncPriorBox(handle, &k_dim_box, &k_type, height);
-  VLOG(5) << api << "Begin Launch KernelPriorBox [" << k_type << ", "
-          << k_dim_box.x << ", " << k_dim_box.y << ", " << k_dim_box.z << "].";
+  LOG_DEBUG3("{} Begin Launch KernelPriorBox [{}, {}, {}, {}].", api,
+             static_cast<int>(k_type), k_dim_box.x, k_dim_box.y, k_dim_box.z);
   CHECK_RETURN(
       "[mluOpPriorBox]",
       KernelPriorBox(k_dim_box, k_type, handle->queue, min_sizes, min_sizes_num,
@@ -273,7 +273,7 @@ mluOpStatus_t mluOpPriorBox(
                      im_width, step_h, step_w, offset, num_priors, clip,
                      min_max_aspect_ratios_order, output, output_size, var,
                      var_size));
-  VLOG(5) << "End KernelPriorBox kernel";
+  LOG_DEBUG3("End KernelPriorBox kernel");
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;
 }

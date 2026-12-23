@@ -559,7 +559,7 @@ mluOpGetIndiceConvolutionBackwardFilterWorkspaceSize(
       0 == output_grad_desc->getTotalElementNum() ||
       0 == indice_pairs_desc->getTotalElementNum() ||
       0 == filters_grad_desc->getTotalElementNum()) {
-    VLOG(5) << api_name << " Skip zero element tensor.";
+    LOG_DEBUG3("{} Skip zero element tensor.", api_name);
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -592,7 +592,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardFilter(
       0 == output_grad_desc->getTotalElementNum() ||
       0 == indice_pairs_desc->getTotalElementNum() ||
       0 == filters_grad_desc->getTotalElementNum()) {
-    VLOG(5) << api_name << " Skip zero element tensor.";
+    LOG_DEBUG3("{} Skip zero element tensor.", api_name);
     return MLUOP_STATUS_SUCCESS;
   }
 

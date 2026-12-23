@@ -111,7 +111,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAlignRotatedForward(
   PARAM_CHECK_GE(API, sample_ratio, 0);
 
   if (mluOpGetTensorElementNum(features_desc) == 0) {
-    VLOG(5) << "[mluOpRoiAlignRotatedForward]] Skip zero element tensor.";
+    LOG_DEBUG3("[mluOpRoiAlignRotatedForward]] Skip zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -119,10 +119,10 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAlignRotatedForward(
   PARAM_CHECK(API, output != nullptr);
   PARAM_CHECK(API, rois != nullptr);
 
-  VLOG(5) << "pool_height: " << pooled_height << ",pool_width: " << pooled_width
-          << ",channel: " << channel << ",roi nums: " << rois_nums << ".";
-  VLOG(5) << "batch: " << batch << ",height: " << height << ",width: " << width
-          << ",sample_ratio: " << sample_ratio << ".";
+  LOG_DEBUG3("pool_height: {}, pool_width: {}, channel: {}, roi nums: {}.",
+             pooled_height, pooled_width, channel, rois_nums);
+  LOG_DEBUG3("batch: {}, height: {}, width: {}, sample_ratio: {}.", batch, height,
+             width, sample_ratio);
 
   if (MLUOP_GEN_CASE_ON_NEW) {
     GEN_CASE_START("roi_align_rotated_forward", "ROI_ALIGN_ROTATED_FORWARD");
@@ -155,16 +155,19 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAlignRotatedForward(
   uint32_t sample_ratio_split = 3, channels_split = 1024;
   if (handle->arch >= MLUOP_MLU590 && channel <= channels_split &&
       (sample_ratio >= sample_ratio_split || sample_ratio <= 0)) {
-    VLOG(5) << "[mluOpRoiAlignRotatedForwardVector] launch kernel policyFunc["
-            << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << "].";
+    LOG_DEBUG3(
+        "[mluOpRoiAlignRotatedForwardVector] launch kernel policyFunc[{}, {}, "
+        "{}].",
+        k_dim.x, k_dim.y, k_dim.z);
     CHECK_RETURN(API,
                  KernelRoiAlignRotatedForwardVector(
                      k_dim, k_type, handle->queue, features_desc->getDtype(),
                      features, rois, batch, height, width, channel, rois_nums,
                      roiAlignRotatedParams, output));
   } else {
-    VLOG(5) << "[mluOpRoiAlignRotatedForward] launch kernel policyFunc["
-            << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << "].";
+    LOG_DEBUG3(
+        "[mluOpRoiAlignRotatedForward] launch kernel policyFunc[{}, {}, {}].",
+        k_dim.x, k_dim.y, k_dim.z);
     CHECK_RETURN(API,
                  KernelRoiAlignRotatedForward(
                      k_dim, k_type, handle->queue, features_desc->getDtype(),
@@ -172,7 +175,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAlignRotatedForward(
                      roiAlignRotatedParams, output));
   }
 
-  VLOG(5) << "Kernel KernelRoiAlignRotatedForward.";
+  LOG_DEBUG3("Kernel KernelRoiAlignRotatedForward.");
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;
 }
@@ -246,7 +249,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAlignRotatedBackward(
   PARAM_CHECK_GE(API, sample_ratio, 0);
 
   if (mluOpGetTensorElementNum(bottom_grad_desc) == 0) {
-    VLOG(5) << "[mluOpRoiAlignRotatedBackward]] Skip zero element tensor";
+    LOG_DEBUG3("[mluOpRoiAlignRotatedBackward]] Skip zero element tensor");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -254,10 +257,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAlignRotatedBackward(
   PARAM_CHECK(API, bottom_grad != nullptr);
   PARAM_CHECK(API, rois != nullptr);
 
-  VLOG(5) << "pool_height: " << pooled_height << ",pool_width: " << pooled_width
-          << ",channel: " << channel << ",roi nums: " << rois_nums << ".";
-  VLOG(5) << "batch: " << batch << ",height: " << height << ",width: " << width
-          << ".";
+  LOG_DEBUG3("pool_height: {}, pool_width: {}, channel: {}, roi nums: {}.",
+             pooled_height, pooled_width, channel, rois_nums);
+  LOG_DEBUG3("batch: {}, height: {}, width: {}.", batch, height, width);
 
   if (MLUOP_GEN_CASE_ON_NEW) {
     GEN_CASE_START("roi_align_rotated_backward", "ROI_ALIGN_ROTATED_BACKWARD");
@@ -286,10 +288,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAlignRotatedBackward(
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   policyFunc(handle, rois_nums * pooled_height * pooled_width, &k_dim, &k_type);
-  VLOG(5) << "[mluOpRoiAlignRotatedBackward] launch kernel policyFunc["
-          << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3(
+      "[mluOpRoiAlignRotatedBackward] launch kernel policyFunc[{}, {}, {}].",
+      k_dim.x, k_dim.y, k_dim.z);
 
-  VLOG(5) << "cnnlFill_v3 start.";
+  LOG_DEBUG3("cnnlFill_v3 start.");
   const size_t fill_value = 0x0;
   {
     DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle, cnnl_handle);
@@ -300,13 +303,13 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAlignRotatedBackward(
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
     DESTROY_CNNL_HANDLE(cnnl_handle);
   }
-  VLOG(5) << "cnnlFill_v3 end.";
+  LOG_DEBUG3("cnnlFill_v3 end.");
 
   CHECK_RETURN(API, KernelRoiAlignRotatedBackward(
                         k_dim, k_type, handle->queue, top_grad_desc->getDtype(),
                         top_grad, rois, batch, height, width, channel,
                         rois_nums, roiAlignRotatedParams, bottom_grad));
-  VLOG(5) << "Kernel KernelRoiAlignRotatedBackward.";
+  LOG_DEBUG3("Kernel KernelRoiAlignRotatedBackward.");
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;
 }

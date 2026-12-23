@@ -155,7 +155,7 @@ mluOpStatus_t unaryOpParamCheck(std::string op_name, const mluOpHandle_t handle,
 
   // check 0 element
   if (mluOpGetTensorElementNum(x_desc) == 0) {
-    VLOG(5) << op_name << "skip zero element tensor.";
+    LOG_DEBUG3("{} skip zero element tensor.", op_name);
     zero_element = true;
     return MLUOP_STATUS_SUCCESS;
   }

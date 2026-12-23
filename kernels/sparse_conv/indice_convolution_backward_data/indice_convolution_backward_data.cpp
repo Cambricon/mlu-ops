@@ -165,9 +165,8 @@ static mluOpStatus_t foolCheckNoPtr(
   int max_indice_num = getMaxNumInArray(indice_num, K);
 
   if (indice_pairs_desc->getDimIndex(2) < max_indice_num) {
-    VLOG(5) << "indice_pairs_desc->getDimIndex(2) "
-            << indice_pairs_desc->getDimIndex(2) << " max_indice_num "
-            << max_indice_num;
+    LOG_DEBUG3("indice_pairs_desc->getDimIndex(2) {} max_indice_num {}",
+               indice_pairs_desc->getDimIndex(2), max_indice_num);
     LOG_ERROR(
         "{} The data in indice_num array should be smaller or equal to"
         " the dims[2] of indice_pairs.",
@@ -559,18 +558,19 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetIndiceConvolutionBackwardDataWorkspaceSize(
                output_grad_condence_size + input_grad_condence_size +
                matmul_workspace_size + input_grad_tmp_workspace_size +
                input_grad_tmp2_workspace_size + addn_workspace_size);
-  VLOG(5) << "[mluOpIndiceConvolutionBackwardData] filter_transpose_size="
-          << filter_transpose_size
-          << ", transpose_workspace_size=" << transpose_workspace_size
-          << ", output_grad_condence_size=" << output_grad_condence_size
-          << ", input_grad_condence_size=" << input_grad_condence_size
-          << ", matmul_workspace_size=" << matmul_workspace_size
-          << ", input_grad_tmp_workspace_size=" << input_grad_tmp_workspace_size
-          << ", input_grad_tmp2_workspace_size="
-          << input_grad_tmp2_workspace_size
-          << ", addn_workspace_size=" << addn_workspace_size;
-  VLOG(5) << "[mluOpIndiceConvolutionBackwardData] workspace workspace_size: "
-          << *workspace_size;
+  LOG_DEBUG3(
+      "[mluOpIndiceConvolutionBackwardData] filter_transpose_size={}, "
+      "transpose_workspace_size={}, output_grad_condence_size={}, "
+      "input_grad_condence_size={}, matmul_workspace_size={}, "
+      "input_grad_tmp_workspace_size={}, input_grad_tmp2_workspace_size={}, "
+      "addn_workspace_size={}",
+      filter_transpose_size, transpose_workspace_size,
+      output_grad_condence_size, input_grad_condence_size,
+      matmul_workspace_size, input_grad_tmp_workspace_size,
+      input_grad_tmp2_workspace_size, addn_workspace_size);
+  LOG_DEBUG3(
+      "[mluOpIndiceConvolutionBackwardData] workspace workspace_size: {}",
+      *workspace_size);
   return MLUOP_STATUS_SUCCESS;
 }
 
@@ -631,7 +631,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardData(
            input_grad_condence_size = 0;
   if (!(filters_desc->getLayout() == MLUOP_LAYOUT_HWCN)) {
     filter_transpose_size = mluOpGetTensorElementNum(filters_desc) * cal_dwidth;
-    VLOG(5) << "host invoke: filter_transpose_size " << filter_transpose_size;
+    LOG_DEBUG3("host invoke: filter_transpose_size {}", filter_transpose_size);
   }
   output_grad_condence_size = getMaxNumInArray(indice_num, K) *
                               output_grad_desc->getDimIndex(1) * cal_dwidth;
@@ -654,7 +654,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardData(
     getPermuteArray(filters_desc->getLayout(), permute);
     for (int i = 0; i < filters_desc->getDim(); ++i) {
       filter_transpose_dims[i] = filters_desc->getDimIndex(permute[i]);
-      VLOG(5) << "permute " << permute[i];
+      LOG_DEBUG3("permute {}", permute[i]);
     }
     CHECK_RETURN(api_name, mluOpSetTensorDescriptor(
                                filter_transpose_desc, MLUOP_LAYOUT_ARRAY,
@@ -729,7 +729,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardData(
   // filters DHW dim loop
   int kk_count = 0;
   for (size_t kk = 0; kk < K; ++kk) {
-    VLOG(5) << "indice_num " << indice_num[kk];
+    LOG_DEBUG3("indice_num {}", indice_num[kk]);
     if (indice_num[kk] == 0) {
       continue;
     }
@@ -919,11 +919,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardData(
       // the last output ptr must be input_grad to avoid extra cnnlCopy
       addn_array[1] = (void *)input_grad_tmp;
       input_grad_result_ptr = (int8_t *)input_grad;
-      VLOG(5) << "workspace_input_grad_tmp + input_grad_tmp => input_grad";
+      LOG_DEBUG3("workspace_input_grad_tmp + input_grad_tmp => input_grad");
     } else {
       addn_array[1] = input_grad;
       input_grad_result_ptr = (int8_t *)input_grad_tmp;
-      VLOG(5) << "workspace_input_grad_tmp + input_grad     => input_grad_tmp";
+      LOG_DEBUG3("workspace_input_grad_tmp + input_grad     => input_grad_tmp");
     }
 
     size_t addn_workspace_size = 0;

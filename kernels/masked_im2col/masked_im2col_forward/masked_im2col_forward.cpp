@@ -125,7 +125,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetMaskedIm2colForwardWorkspaceSize(
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (mluOpGetTensorElementNum(mask_h_idx_desc) == 0) {
-    VLOG(5) << "[mluOpMaskedIm2colForward] Skip zero element tensor.";
+    LOG_DEBUG3("[mluOpMaskedIm2colForward] Skip zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
   *workspace_size = feature_desc->getTotalTensorSize();
@@ -150,7 +150,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetMaskedIm2colForwardWorkspaceSize(
   }
   if (mluOpGetTensorElementNum(feature_desc) == 0 ||
       data_col_desc->getDimIndex(0) == 0) {
-    VLOG(5) << "[mluOpMaskedIm2colForward] Zero element tensor failure.";
+    LOG_DEBUG3("[mluOpMaskedIm2colForward] Zero element tensor failure.");
     return MLUOP_STATUS_BAD_PARAM;
   }
   int data_col_dim = 3;
@@ -250,7 +250,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMaskedIm2colForward(
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (mluOpGetTensorElementNum(mask_h_idx_desc) == 0) {
-    VLOG(5) << "[mluOpMaskedIm2colForward] Skip zero element tensor.";
+    LOG_DEBUG3("[mluOpMaskedIm2colForward] Skip zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
   if (workspace_size > 0) {
@@ -293,7 +293,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMaskedIm2colForward(
   const int mask_cnt = mask_h_idx_desc->getDimIndex(0);
   policyFunc(handle, mask_cnt, &k_dim, &k_type);
 
-  VLOG(5) << "[mluOpMaskedIm2colForward] cnnlFill_v3 start.";
+  LOG_DEBUG3("[mluOpMaskedIm2colForward] cnnlFill_v3 start.");
   uint64_t fill_value = 0x0;
   {
     DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle, cnnl_handle);
@@ -305,7 +305,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMaskedIm2colForward(
     DESTROY_CNNL_HANDLE(cnnl_handle);
   }
 
-  VLOG(5) << "[mluOpMaskedIm2colForward] cnnlTranspose_v2 feature start.";
+  LOG_DEBUG3("[mluOpMaskedIm2colForward] cnnlTranspose_v2 feature start.");
 
   int feature_dim = feature_desc->getDim();
   int feature_permute[4] = {0, 2, 3, 1};
@@ -331,15 +331,15 @@ mluOpStatus_t MLUOP_WIN_API mluOpMaskedIm2colForward(
                mluOpDestroyTensorDescriptor(feature_desc_tmp));
 
   const int channels = feature_desc->getDimIndex(1);
-  VLOG(5) << "Launch kernel MLUUnion1MaskedIm2colForward<<<" << k_dim.x << ", "
-          << k_dim.y << ", " << k_dim.z << ">>>.";
+  LOG_DEBUG3("Launch kernel MLUUnion1MaskedIm2colForward<<<{}, {}, {}>>>.",
+             k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN("[mluOpMaskedIm2colForward]",
                KernelMaskedIm2colForward(
                    k_dim, k_type, handle->queue, input_dtype, feature_workspace,
                    height, width, channels, kernel_h, kernel_w, pad_h, pad_w,
                    mask_h_idx, mask_w_idx, mask_cnt, data_col_workspace));
 
-  VLOG(5) << "[mluOpMaskedIm2colForward] cnnlTranspose_v2 data_col start.";
+  LOG_DEBUG3("[mluOpMaskedIm2colForward] cnnlTranspose_v2 data_col start.");
   const int data_col_dim = 3;
   int data_col_permute[3] = {2, 1, 0};
   int data_col_HWC_dims[3] = {0, 0, 0};

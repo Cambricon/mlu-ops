@@ -308,10 +308,10 @@ mluOpStatus_t launchDefaultKernel1(
                     sparse_conv_desc->dilation[2]);
   Padding padding(sparse_conv_desc->pad[0], sparse_conv_desc->pad[1],
                   sparse_conv_desc->pad[2]);
-  VLOG(5) << "[getIndicePairsDefault] Launch kernel "
-             "KernelDefaultGetIndicePairKl1<<<U"
-          << func_type / core_dim << ", " << kDim3.x << ", " << kDim3.y << ", "
-          << kDim3.z << ">>>";
+  LOG_DEBUG3(
+      "[getIndicePairsDefault] Launch kernel "
+      "KernelDefaultGetIndicePairKl1<<<U{}, {}, {}, {}>>>",
+      func_type / core_dim, kDim3.x, kDim3.y, kDim3.z);
   CHECK_RETURN(
       "[getIndicePairsDefault]",
       KernelDefaultGetIndicePairKl1(
@@ -373,10 +373,10 @@ mluOpStatus_t launchSubmKernel1(
                     sparse_conv_desc->stride[2]);
   Padding padding(sparse_conv_desc->pad[0], sparse_conv_desc->pad[1],
                   sparse_conv_desc->pad[2]);
-  VLOG(5) << "[getIndicePairsDefault] Launch kernel "
-             "KernelSubmGetIndicePairKl1<<<U"
-          << func_type / core_dim << ", " << kDim3.x << ", " << kDim3.y << ", "
-          << kDim3.z << ">>>";
+  LOG_DEBUG3(
+      "[getIndicePairsDefault] Launch kernel KernelSubmGetIndicePairKl1<<<U{}, "
+      "{}, {}, {}>>>",
+      func_type / core_dim, kDim3.x, kDim3.y, kDim3.z);
   CHECK_RETURN("[getIndicePairsDefault]",
                KernelSubmGetIndicePairKl1(
                    kDim3, func_type, handle->queue, (void *)mask_all_ptr,
@@ -421,10 +421,10 @@ mluOpStatus_t launchSubmKernel2(mluOpHandle_t handle, const void *indices,
   kDim3.x = 1;
   kDim3.y = job_num;
   kDim3.z = 1;
-  VLOG(5) << "[getIndicePairsDefault] Launch kernel "
-             "KernelSubmGetIndicePairKl2<<<U"
-          << func_type / core_dim << ", " << kDim3.x << ", " << kDim3.y << ", "
-          << kDim3.z << ">>>";
+  LOG_DEBUG3(
+      "[getIndicePairsDefault] Launch kernel KernelSubmGetIndicePairKl2<<<U{}, "
+      "{}, {}, {}>>>",
+      func_type / core_dim, kDim3.x, kDim3.y, kDim3.z);
   CHECK_RETURN(
       "[getIndicePairsDefault]",
       KernelSubmGetIndicePairKl2(
@@ -559,10 +559,10 @@ mluOpStatus_t launchDefaultKernel2(mluOpHandle_t handle,
   kDim3.x = 1;
   kDim3.y = job_num;
   kDim3.z = 1;
-  VLOG(5) << "[getIndicePairsDefault] Launch kernel "
-             "KernelDefaultGetIndicePairKl2<<<U"
-          << func_type / core_dim << ", " << kDim3.x << ", " << kDim3.y << ", "
-          << kDim3.z << ">>>";
+  LOG_DEBUG3(
+      "[getIndicePairsDefault] Launch kernel "
+      "KernelDefaultGetIndicePairKl2<<<U{}, {}, {}, {}>>>",
+      func_type / core_dim, kDim3.x, kDim3.y, kDim3.z);
   CHECK_RETURN("[getIndicePairsDefault]",
                KernelDefaultGetIndicePairKl2(kDim3, func_type, handle->queue,
                                              step_index_output_ptr, num_act_out,
@@ -597,10 +597,10 @@ mluOpStatus_t launchBalanceKernel(mluOpHandle_t handle,
   kDim3.x = 1;
   kDim3.y = job_num;
   kDim3.z = 1;
-  VLOG(5) << "[getIndicePairsDefault] Launch kernel "
-             "KernelBalanceGetIndicePair<<<U"
-          << func_type / core_dim << ", " << kDim3.x << ", " << kDim3.y << ", "
-          << kDim3.z << ">>>";
+  LOG_DEBUG3(
+      "[getIndicePairsDefault] Launch kernel KernelBalanceGetIndicePair<<<U{}, "
+      "{}, {}, {}>>>",
+      func_type / core_dim, kDim3.x, kDim3.y, kDim3.z);
   CHECK_RETURN("[getIndicePairsDefault]",
                KernelBalanceGetIndicePair(
                    kDim3, func_type, handle->queue, balance_input_addr,
@@ -640,7 +640,7 @@ mluOpStatus_t launchScatterNdOp(mluOpHandle_t handle,
                                 void *scatter_input_addr,
                                 void *scatter_indice_addr, int output_size,
                                 int num_act_out) {
-  VLOG(5) << interface_name << " call scatterNd";
+  LOG_DEBUG3("{} call scatterNd", interface_name);
   cnnlScatterNdMode_t scatter_mode = CNNL_SCATTERND_UPDATE;
   mluOpTensorDescriptor_t scatter_input_desc, scatter_output_desc,
       scatter_indice_desc;
@@ -702,7 +702,7 @@ mluOpStatus_t launchGatherNdOp(mluOpHandle_t handle,
                                void *gather_output_addr,
                                void *gather_indice_addr, int input_active_site,
                                int kernel_volume, int output_size) {
-  VLOG(5) << interface_name << " call gatherNd";
+  LOG_DEBUG3("{} call gatherNd", interface_name);
   mluOpTensorDescriptor_t gather_input_desc, gather_output_desc,
       gather_indice_desc;
   CHECK_RETURN(interface_name, mluOpCreateTensorDescriptor(&gather_input_desc));
@@ -773,10 +773,10 @@ mluOpStatus_t launchDefaultKernel3(mluOpHandle_t handle, void *output_addr,
   kDim3.x = 1;
   kDim3.y = job_num;
   kDim3.z = 1;
-  VLOG(5) << "[getIndicePairsDefault] Launch kernel "
-             "KernelDefaultGetIndicePairKl3<<<U"
-          << func_type / core_dim << ", " << kDim3.x << ", " << kDim3.y << ", "
-          << kDim3.z << ">>>";
+  LOG_DEBUG3(
+      "[getIndicePairsDefault] Launch kernel "
+      "KernelDefaultGetIndicePairKl3<<<U{}, {}, {}, {}>>>",
+      func_type / core_dim, kDim3.x, kDim3.y, kDim3.z);
   CHECK_RETURN("[getIndicePairsDefault]",
                KernelDefaultGetIndicePairKl3(
                    kDim3, func_type, handle->queue, output_addr, input_addr,
@@ -817,10 +817,10 @@ mluOpStatus_t launchDefaultKernel4(
                            sparse_conv_desc->output_space[1],
                            sparse_conv_desc->output_space[2]);
 
-  VLOG(5) << "[getIndicePairsDefault] Launch kernel "
-             "KernelDefaultGetIndicePairKl4<<<U"
-          << func_type / core_dim << ", " << kDim3.x << ", " << kDim3.y << ", "
-          << kDim3.z << ">>>";
+  LOG_DEBUG3(
+      "[getIndicePairsDefault] Launch kernel "
+      "KernelDefaultGetIndicePairKl4<<<U{}, {}, {}, {}>>>",
+      func_type / core_dim, kDim3.x, kDim3.y, kDim3.z);
   CHECK_RETURN("[getIndicePairsDefault]",
                KernelDefaultGetIndicePairKl4(
                    kDim3, func_type, handle->queue, output_addr, input_addr,

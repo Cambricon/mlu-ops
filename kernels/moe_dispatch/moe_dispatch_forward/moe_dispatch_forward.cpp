@@ -177,7 +177,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMoeDispatchForward(
 
   // check zero element
   if (zero_element == true) {
-    VLOG(5) << "[mluOpMoeDispatchForward] Skip zero element tensor.";
+    LOG_DEBUG3("[mluOpMoeDispatchForward] Skip zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -203,12 +203,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpMoeDispatchForward(
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   policyFunc(handle, &k_dim, &k_type);
-  VLOG(5) << "Launch kernel mluOpMoeDispatchForward<<<Block" << k_dim.x << ", "
-          << k_dim.y << ", " << k_dim.z << ">>>";
+  LOG_DEBUG3("Launch kernel mluOpMoeDispatchForward<<<Block {}, {}, {}>>>",
+             k_dim.x, k_dim.y, k_dim.z);
 
   mluOpDataType_t data_type = input_desc->getDtype();
-  VLOG(5) << "[mluOpMoeDispatchForward] launch "
-             "KernelMoeDispatchForward";
+  LOG_DEBUG3("[mluOpMoeDispatchForward] launch KernelMoeDispatchForward");
   CHECK_RETURN(
       "[mluOpMoeDispatchForward]",
       KernelMoeDispatchForward(k_dim, k_type, handle->queue, data_type, gates,

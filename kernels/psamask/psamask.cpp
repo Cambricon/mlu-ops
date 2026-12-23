@@ -47,17 +47,17 @@ static void policyFunc(mluOpHandle_t handle, cnrtDim3_t *k_dim_ptr,
   unsigned int cluster_num = mluop::runtime::getClusterLimitCapability(handle);
   unsigned int use_cluster_num = (uint32_t)cluster_num;
   unsigned int use_core_num = (uint32_t)core_dim;
-  VLOG(5) << "core_dim:" << core_dim;
-  VLOG(5) << "cluster_num:" << cluster_num;
+  LOG_DEBUG3("core_dim: {}", core_dim);
+  LOG_DEBUG3("cluster_num: {}", cluster_num);
   if (n >= cluster_num || n >= h_feature) {
-    VLOG(5) << "cluster partition n";
+    LOG_DEBUG3("cluster partition n");
     partition_ptr->cluster_partition = PARTITION_N;
     partition_ptr->n_per_cluster = (n + cluster_num - 1) / cluster_num;
     partition_ptr->h_per_cluster = h_feature;
     use_cluster_num =
         (n + partition_ptr->n_per_cluster - 1) / partition_ptr->n_per_cluster;
   } else {
-    VLOG(5) << "cluster partition h";
+    LOG_DEBUG3("cluster partition h");
     partition_ptr->cluster_partition = PARTITION_H;
     partition_ptr->h_per_cluster = (h_feature + cluster_num - 1) / cluster_num;
     partition_ptr->n_per_cluster = n;
@@ -67,7 +67,7 @@ static void policyFunc(mluOpHandle_t handle, cnrtDim3_t *k_dim_ptr,
 
   if (partition_ptr->n_per_cluster >= core_dim ||
       partition_ptr->n_per_cluster >= partition_ptr->h_per_cluster) {
-    VLOG(5) << "core partition n";
+    LOG_DEBUG3("core partition n");
     partition_ptr->core_partition = PARTITION_N;
     partition_ptr->n_per_core =
         (partition_ptr->n_per_cluster + core_dim - 1) / core_dim;
@@ -76,7 +76,7 @@ static void policyFunc(mluOpHandle_t handle, cnrtDim3_t *k_dim_ptr,
         (partition_ptr->n_per_cluster + partition_ptr->n_per_core - 1) /
         partition_ptr->n_per_core;
   } else {
-    VLOG(5) << "core partition h";
+    LOG_DEBUG3("core partition h");
     partition_ptr->core_partition = PARTITION_H;
     partition_ptr->h_per_core =
         (partition_ptr->h_per_cluster + core_dim - 1) / core_dim;
@@ -85,9 +85,9 @@ static void policyFunc(mluOpHandle_t handle, cnrtDim3_t *k_dim_ptr,
         (partition_ptr->h_per_cluster + partition_ptr->h_per_core - 1) /
         partition_ptr->h_per_core;
   }
-  VLOG(5) << "n_per_core:" << partition_ptr->n_per_core
-          << ",h_per_core:" << partition_ptr->h_per_core
-          << ",use_cluster_num:" << use_cluster_num;
+  LOG_DEBUG3("n_per_core: {}, h_per_core: {}, use_cluster_num: {}",
+             partition_ptr->n_per_core, partition_ptr->h_per_core,
+             use_cluster_num);
   *k_dim_ptr = {core_dim, use_cluster_num, 1};
 }
 
@@ -109,9 +109,9 @@ mluOpStatus_t findLimit(mluOpHandle_t handle, const int shape_core_n,
   int align_w = CEIL_ALIGN(shape_core_w, align_base_64);
   int align_hw = CEIL_ALIGN(shape_core_h * shape_core_w, align_base_64);
   int max_num = max_nram_size / input_bytes;
-  VLOG(5) << "shape_core_n:" << shape_core_n;
-  VLOG(5) << "shape_core_h:" << shape_core_h;
-  VLOG(5) << "shape_core_w:" << shape_core_w;
+  LOG_DEBUG3("shape_core_n: {}", shape_core_n);
+  LOG_DEBUG3("shape_core_h: {}", shape_core_h);
+  LOG_DEBUG3("shape_core_w: {}", shape_core_w);
 
   int n_limit =
       max_num /
@@ -148,9 +148,9 @@ mluOpStatus_t findLimit(mluOpHandle_t handle, const int shape_core_n,
       }
     }
   }
-  VLOG(5) << "limit_n_seg:" << limit_n_seg;
-  VLOG(5) << "limit_h_seg:" << limit_h_seg;
-  VLOG(5) << "limit_w_seg:" << limit_w_seg;
+  LOG_DEBUG3("limit_n_seg: {}", limit_n_seg);
+  LOG_DEBUG3("limit_h_seg: {}", limit_h_seg);
+  LOG_DEBUG3("limit_w_seg: {}", limit_w_seg);
   *limit_n_seg_ptr = limit_n_seg;
   *limit_h_seg_ptr = limit_h_seg;
   *limit_w_seg_ptr = limit_w_seg;

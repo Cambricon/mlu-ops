@@ -213,9 +213,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpMoeDispatchBackwardGate(
 
   // check zero element
   if (zero_element == true) {
-    VLOG(5) << "[mluOpMoeDispatchBackwardGate] Skip zero element tensor.";
+    LOG_DEBUG3("[mluOpMoeDispatchBackwardGate] Skip zero element tensor.");
     if (samples > 0) {
-      VLOG(5) << "cnnlFill_v3 start.";
+      LOG_DEBUG3("cnnlFill_v3 start.");
       const size_t fill_value = 0x0;
       DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle, cnnl_handle);
       DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(grad_gates_desc,
@@ -224,7 +224,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMoeDispatchBackwardGate(
                             cnnl_output_desc, grad_gates));
       DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
       DESTROY_CNNL_HANDLE(cnnl_handle);
-      VLOG(5) << "cnnlFill_v3 end.";
+      LOG_DEBUG3("cnnlFill_v3 end.");
     }
     return MLUOP_STATUS_SUCCESS;
   }
@@ -252,22 +252,22 @@ mluOpStatus_t MLUOP_WIN_API mluOpMoeDispatchBackwardGate(
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   policyFunc(handle, samples, &k_dim, &k_type);
-  VLOG(5) << "Launch Kernel mluOpMoeDispatchBackwardGate<<<Union"
-          << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << ">>>";
+  LOG_DEBUG3(
+      "Launch Kernel mluOpMoeDispatchBackwardGate<<<Union{}, {}, {}, {}>>>",
+      k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
   mluOpDataType_t data_type = input_desc->getDtype();
   uint32_t taskNum = k_dim.x * k_dim.y * k_dim.z;
   if (samples <= taskNum) {
-    VLOG(5) << "[mluOpMoeDispatchBackwardGate] launch "
-               "KernelMoeDispatchBwdGate1";
+    LOG_DEBUG3(
+        "[mluOpMoeDispatchBackwardGate] launch KernelMoeDispatchBwdGate1");
     CHECK_RETURN("[mluOpMoeDispatchBackwardGate1]",
                  KernelMoeDispatchBwdGate1(k_dim, k_type, handle->queue,
                                            data_type, indices, locations, input,
                                            dispatch, samples, capacity, hidden,
                                            num_experts, workspace, grad_gates));
   } else {
-    VLOG(5) << "[mluOpMoeDispatchBackwardGate] launch "
-               "KernelMoeDispatchBwdGate2";
+    LOG_DEBUG3(
+        "[mluOpMoeDispatchBackwardGate] launch KernelMoeDispatchBwdGate2");
     CHECK_RETURN(
         "[mluOpMoeDispatchBackwardGate2]",
         KernelMoeDispatchBwdGate2(k_dim, k_type, handle->queue, data_type,

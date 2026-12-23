@@ -38,7 +38,7 @@ static void policyFunc(const mluOpHandle_t handle, cnrtDim3_t *k_dim,
     k_dim->x = 1;
     k_dim->y = 1;
     k_dim->z = 1;
-    VLOG(5) << "Launch Kernel MLUKernelBoxOverlapDev in BLOCK type";
+    LOG_DEBUG3("Launch Kernel MLUKernelBoxOverlapDev in BLOCK type");
     return;
   }
 
@@ -57,7 +57,7 @@ static void policyFunc(const mluOpHandle_t handle, cnrtDim3_t *k_dim,
     *k_type = cnrtFuncTypeBlock;
     k_dim->x = 1;
     k_dim->y = 1;
-    VLOG(5) << "Launch Kernel MLUKernelBoxOverlapBev in BLOCK type";
+    LOG_DEBUG3("Launch Kernel MLUKernelBoxOverlapBev in BLOCK type");
     return;
   }
 }
@@ -143,7 +143,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpBoxOverlapBev(
 
   // 0-element check, after dim and shape check
   if (boxes1_desc->getDimIndex(0) * boxes2_desc->getDimIndex(0) == 0) {
-    VLOG(5) << "[mluOpBoxOverlapBev] Skip zero element boxes.";
+    LOG_DEBUG3("[mluOpBoxOverlapBev] Skip zero element boxes.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -187,8 +187,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpBoxOverlapBev(
   cnrtFunctionType_t k_type;
   policyFunc(handle, &k_dim, &k_type, num_box1, num_box2);
 
-  VLOG(5) << "[mluOpBoxOverlapBev] launch kernel policyFunc"
-          << "[" << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3("[mluOpBoxOverlapBev] launch kernel policyFunc[{}, {}, {}].",
+             k_dim.x, k_dim.y, k_dim.z);
 
   CHECK_RETURN("[mluOpBoxOverlapBev]",
                (KernelBoxOverlapBev(k_dim, k_type, handle->queue,

@@ -47,9 +47,9 @@ void policyFuncBallQuery(const mluOpHandle_t &handle,
                          const mluOpTensorDescriptor_t &desc, cnrtDim3_t *k_dim,
                          cnrtFunctionType_t *k_type) {
   size_t cluster_num = mluop::runtime::getClusterLimitCapability(handle);
-  VLOG(5) << "In current device, cluster_num:" << cluster_num;
+  LOG_DEBUG3("In current device, cluster_num: {}", cluster_num);
   size_t core_in_cluster = handle->core_num_per_cluster;
-  VLOG(5) << "In current device, core_in_cluster:" << core_in_cluster;
+  LOG_DEBUG3("In current device, core_in_cluster: {}", core_in_cluster);
 
   size_t total_data_num = desc->getTotalElementNum();
 
@@ -70,7 +70,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpBallQuery(
     const void *new_xyz, const mluOpTensorDescriptor_t xyz_desc,
     const void *xyz, const float min_radius, const float max_radius,
     const int nsample, const mluOpTensorDescriptor_t idx_desc, void *idx) {
-  VLOG(5) << "go into mluOpBallQuery.";
+  LOG_DEBUG3("go into mluOpBallQuery.");
   mluOpDataType_t support_type[2] = {MLUOP_DTYPE_HALF, MLUOP_DTYPE_FLOAT};
   // check inputs params
   PARAM_CHECK("[mluOpBallQuery]", min_radius >= 0);
@@ -160,11 +160,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpBallQuery(
   // check 0 element
   // for new_xyz, zero elements are not supported
   if (mluOpGetTensorElementNum(new_xyz_desc) == 0) {
-    VLOG(5) << "[mluOpBallQuery] new_xyz tensor is a zero element tensor. The "
-               "shape of new_xyz tensor is ["
-            << new_xyz_desc->getDimIndex(0) << ", "
-            << new_xyz_desc->getDimIndex(1) << ", "
-            << new_xyz_desc->getDimIndex(2) << "].";
+    LOG_DEBUG3(
+        "[mluOpBallQuery] new_xyz tensor is a zero element tensor. The shape "
+        "of new_xyz tensor is [{}, {}, {}].",
+        new_xyz_desc->getDimIndex(0), new_xyz_desc->getDimIndex(1),
+        new_xyz_desc->getDimIndex(2));
     return MLUOP_STATUS_BAD_PARAM;
   }
   // the shape of xyz is [b, n, 3]. currently only n equal to 0 is supported
@@ -203,8 +203,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpBallQuery(
   uint32_t m = new_xyz_desc->getDimIndex(1);
   uint32_t n = xyz_desc->getDimIndex(1);
   mluOpDataType_t d_type = new_xyz_desc->getDtype();
-  VLOG(5) << "[mluOpBallQuery] launch kernel KernelBallQuery[" << k_dim.x
-          << ", " << k_dim.y << ", " << k_dim.z << "]";
+  LOG_DEBUG3("[mluOpBallQuery] launch kernel KernelBallQuery[{}, {}, {}]",
+             k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN(
       "[mluOpBallQuery]",
       KernelBallQuery(k_dim, k_type, handle->queue, d_type, b, n, m, min_radius,

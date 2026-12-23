@@ -178,7 +178,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpYoloBox(
 
   // check zero element
   if (zero_element == true) {
-    VLOG(5) << "[mluOpYoloBox] Input skip zero element tensor.";
+    LOG_DEBUG3("[mluOpYoloBox] Input skip zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -212,8 +212,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpYoloBox(
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   policyFunc(handle, kw_num, &k_dim, &k_type);
-  VLOG(5) << "[mluOpYoloBox] launch kernel policyFunc[" << k_dim.x << ", "
-          << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3("[mluOpYoloBox] launch kernel policyFunc[{}, {}, {}].", k_dim.x,
+             k_dim.y, k_dim.z);
 
   float fill_value = 0;
   {

@@ -426,9 +426,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpTensorStrideIn(
 
   policyFunc(handle, &k_dim, &k_type, input_shape.total_num);
 
-  VLOG(5) << "Launch Kernel MLUUnionKernelTensorStrideIn<<<Union"
-          << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << ">>>";
+  LOG_DEBUG3(
+      "Launch Kernel MLUUnionKernelTensorStrideIn<<<Union{}, {}, {}, {}>>>",
+      k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN("[mluOpTensorStrideIn]",
                KernelTensorStrideIn(k_dim, k_type, handle->queue, input,
                                     input_shape, output, data_type));
@@ -454,9 +454,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpTensorStrideOut(
 
   policyFunc(handle, &k_dim, &k_type, output_shape.total_num);
 
-  VLOG(5) << "Launch Kernel MLUUnionKernelTensorStrideOut<<<Union"
-          << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << ">>>";
+  LOG_DEBUG3(
+      "Launch Kernel MLUUnionKernelTensorStrideOut<<<Union{}, {}, {}, {}>>>",
+      k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN("[mluOpTensorStrideOut]",
                KernelTensorStrideOut(k_dim, k_type, handle->queue, input,
                                      output, output_shape, data_type));

@@ -237,7 +237,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpPsRoiPoolForward(
   }
 
   if (mluOpGetTensorElementNum(input_desc) == 0) {
-    VLOG(5) << api << " Input skip zero element tensor.";
+    LOG_DEBUG3("{} Input skip zero element tensor.", api);
     return MLUOP_STATUS_SUCCESS;
   }
   if (mluOpGetTensorElementNum(rois_desc) == 0) {
@@ -279,8 +279,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpPsRoiPoolForward(
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   policyFuncPsRoiPool(handle, &k_dim, &k_type, rois_sum);
-  VLOG(5) << api << " Launch [" << k_type << ", " << k_dim.x << ", " << k_dim.y
-          << ", " << k_dim.z << "].";
+  LOG_DEBUG3("{} Launch [{}, {}, {}, {}].", api, static_cast<int>(k_type),
+             k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN(api, (KernelPsRoiPoolForward(
                         k_dim, k_type, handle->queue, input, rois, output,
                         mapping_channel, batch_size, height, width, channels,
@@ -315,7 +315,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpPsRoiPoolBackward(
   if (mluOpGetTensorElementNum(top_grad_desc) == 0 ||
       mluOpGetTensorElementNum(mapping_channel_desc) == 0 ||
       mluOpGetTensorElementNum(bottom_grad_desc) == 0) {
-    VLOG(5) << api << " Input skip zero element tensor.";
+    LOG_DEBUG3("{} Input skip zero element tensor.", api);
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -354,8 +354,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpPsRoiPoolBackward(
   cnrtFunctionType_t k_type;
   const int nums = rois_sum * pooled_height * pooled_width;
   policyFuncPsRoiPool(handle, &k_dim, &k_type, nums);
-  VLOG(5) << api << " Launch [" << k_type << ", " << k_dim.x << ", " << k_dim.y
-          << ", " << k_dim.z << "].";
+  LOG_DEBUG3("{} Launch [{}, {}, {}, {}].", api, static_cast<int>(k_type),
+             k_dim.x, k_dim.y, k_dim.z);
 
   // gdram set zero
   float fill_value = 0;

@@ -74,7 +74,7 @@ mluOpDiv(mluOpHandle_t handle, const mluOpComputationPreference_t prefer,
   cnrtFunctionType_t k_type;
   binaryOpPolicyFunc(handle, ALIGN_SIZE, &k_dim, &k_type, x_desc);
   size_t element_num = mluOpGetTensorElementNum(x_desc);
-  VLOG(5) << "kernel Kernel5StagePipelineDiv.";
+  LOG_DEBUG3("kernel Kernel5StagePipelineDiv.");
   CHECK_RETURN("mluOpDiv",
                Kernel5StagePipelineDiv(k_dim, k_type, handle->queue,
                                        x_desc->getDtype(), prefer, (void *)x,

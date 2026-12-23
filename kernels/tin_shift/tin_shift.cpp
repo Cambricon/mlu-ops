@@ -241,11 +241,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpTinShiftForward(
   const int group_size = shifts_desc->getDimIndex(1);
   int group_channel = channel_size / group_size;
   mluOpDataType_t data_dtype = input_desc->getDtype();
-  VLOG(5) << "batch_size: " << batch_size << " time_size: " << time_size
-          << " channel_size: " << channel_size << " hw_size: " << hw_size
-          << " group_channel: " << group_channel
-          << " channel_per_core: " << channel_per_core
-          << " max_number_hw_per_core: " << max_number_hw_per_core;
+  LOG_DEBUG3(
+      "batch_size: {} time_size: {} channel_size: {} hw_size: {} "
+      "group_channel: {} channel_per_core: {} max_number_hw_per_core: {}",
+      batch_size, time_size, channel_size, hw_size, group_channel,
+      channel_per_core, max_number_hw_per_core);
 
   CHECK_RETURN(
       "[mluOpTinShift forward]",
@@ -306,11 +306,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpTinShiftBackward(
   const int group_size = shifts_desc->getDimIndex(1);
   int group_channel = channel_size / group_size;
   mluOpDataType_t data_dtype = grad_output_desc->getDtype();
-  VLOG(5) << "batch_size: " << batch_size << " time_size: " << time_size
-          << " channel_size: " << channel_size << " hw_size: " << hw_size
-          << " group_channel: " << group_channel
-          << " channel_per_core: " << channel_per_core
-          << " max_number_hw_per_core: " << max_number_hw_per_core;
+  LOG_DEBUG3(
+      "batch_size: {} time_size: {} channel_size: {} hw_size: {} "
+      "group_channel: {} channel_per_core: {} max_number_hw_per_core: {}",
+      batch_size, time_size, channel_size, hw_size, group_channel,
+      channel_per_core, max_number_hw_per_core);
   CHECK_RETURN(
       "[mluOpTinShift backward]",
       KernelTinShift(k_dim, k_type, handle->queue, data_dtype, grad_output,

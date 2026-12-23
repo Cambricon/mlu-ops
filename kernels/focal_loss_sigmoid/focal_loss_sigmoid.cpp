@@ -130,7 +130,7 @@ static mluOpStatus_t checkFocalLossSigmoidForwardValidation(
       return MLUOP_STATUS_BAD_PARAM;
     }
   } else {
-    VLOG(5) << interface_name << "weight is null.";
+    LOG_DEBUG3("{}weight is null.", interface_name);
   }
 
   // large tensor
@@ -183,7 +183,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpFocalLossSigmoidForward(
   if (mluOpGetTensorElementNum(input_desc) == 0 ||
       mluOpGetTensorElementNum(target_desc) == 0 ||
       mluOpGetTensorElementNum(output_desc) == 0) {
-    VLOG(5) << interface_name << "Skip zero element tensor.";
+    LOG_DEBUG3("{}Skip zero element tensor.", interface_name);
     return MLUOP_STATUS_SUCCESS;
   }
   if (weight_desc != NULL && mluOpGetTensorElementNum(weight_desc) != 0) {
@@ -231,9 +231,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpFocalLossSigmoidForward(
 
   // Launch Kernel
   const uint64_t core_dim = handle->core_num_per_cluster;
-  VLOG(5) << "Launch Kernel MLUKernelFocalLossSigmoidForward<<<Union"
-          << k_type / core_dim << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << ">>>";
+  LOG_DEBUG3(
+      "Launch Kernel MLUKernelFocalLossSigmoidForward<<<Union{}, {}, {}, {}>>>",
+      k_type / core_dim, k_dim.x, k_dim.y, k_dim.z);
   if (input_desc->getDtype() == MLUOP_DTYPE_HALF) {
     CHECK_RETURN("[mluOpBlockKernelFocalLossSigmoidForwardHalf]",
                  mluOpBlockKernelFocalLossSigmoidForwardHalf(
@@ -424,7 +424,7 @@ static mluOpStatus_t checkParams(const mluOpTensorDescriptor_t input_desc,
       return MLUOP_STATUS_BAD_PARAM;
     }
   } else {
-    VLOG(5) << interface_name << "weight is NULL.";
+    LOG_DEBUG3("{}weight is NULL.", interface_name);
   }
 
   return MLUOP_STATUS_SUCCESS;
@@ -489,12 +489,13 @@ mluOpStatus_t MLUOP_WIN_API mluOpFocalLossSigmoidBackward(
 #define GET_DTYPE(half_flag) \
   (half_flag ? TO_STRING(MLUOP_DTYPE_HALF) : TO_STRING(MLUOP_DTYPE_FLOAT))
 
-  VLOG(5) << interface_name << "N: " << dim_n << ", C: " << dim_c
-          << ", alpha: " << alpha << ", gamma: " << gamma
-          << ", dtype: " << GET_DTYPE(is_half)
-          << ", has_weight: " << has_weight;
-  VLOG(5) << interface_name << "threshold_c: " << threshold_c;
-  VLOG(5) << interface_name << "deal_n: " << deal_n;
+  LOG_DEBUG3(
+      "{}N: {}, C: {}, alpha: {:.6g}, gamma: {:.6g}, dtype: {}, has_weight: "
+      "{:d}",
+      interface_name, dim_n, dim_c, alpha, gamma, GET_DTYPE(is_half),
+      has_weight);
+  LOG_DEBUG3("{}threshold_c: {}", interface_name, threshold_c);
+  LOG_DEBUG3("{}deal_n: {}", interface_name, deal_n);
   // check C
   if (dim_c > threshold_c) {
     LOG_ERROR(
@@ -508,7 +509,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpFocalLossSigmoidBackward(
   size_t target_size = mluOpGetTensorElementNum(target_desc);
   size_t output_size = mluOpGetTensorElementNum(output_desc);
   if (input_size == 0 || target_size == 0 || output_size == 0) {
-    VLOG(5) << interface_name << "skip zero element tensor.";
+    LOG_DEBUG3("{}skip zero element tensor.", interface_name);
     return MLUOP_STATUS_SUCCESS;
   }
   PARAM_CHECK(interface_name, input != NULL);
@@ -549,9 +550,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpFocalLossSigmoidBackward(
   cnrtFunctionType_t k_type;
   policyFunc(handle, &k_dim, &k_type);
 
-  VLOG(5) << "Launch Kernel MLUBlockFocalLossSigmoidBackward<<<Union"
-          << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << ">>>";
+  LOG_DEBUG3(
+      "Launch Kernel MLUBlockFocalLossSigmoidBackward<<<Union{}, {}, {}, {}>>>",
+      k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
   if (is_half) {
     CHECK_RETURN("[mluOpBlockKernelFocalLossSigmoidBackwardHalf]",
                  mluOpBlockKernelFocalLossSigmoidBackwardHalf(

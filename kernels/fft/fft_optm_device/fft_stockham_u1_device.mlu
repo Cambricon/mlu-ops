@@ -729,8 +729,8 @@ mluOpStatus_t MLUOP_WIN_API
 kernelFFTStockham(cnrtDim3_t k_dim, cnrtFunctionType_t k_type,
                   cnrtQueue_t queue, mluOpFFTPlan_t fft_plan, int direction,
                   const float scale_factor, FFTFlag flag) {
-  VLOG(5) << "Launch Kernel MLUKernelFFTStockham<<Union" << k_type / CORE_DIM
-          << ", " << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << ">>>";
+  LOG_DEBUG3("Launch Kernel MLUKernelFFTStockham<<Union{}, {}, {}, {}>>>",
+             k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
   KERNEL_CHECK((MLUKernelFFTStockham<<<k_dim, k_type, queue>>>(
       fft_plan->matmul_addrs.matmul_re_mul_re_addr,
       fft_plan->matmul_addrs.output_contiguous_addr, flag,

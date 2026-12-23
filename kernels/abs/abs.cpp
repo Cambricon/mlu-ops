@@ -85,7 +85,7 @@ static mluOpStatus_t mluOpAbsParamCheck(mluOpHandle_t handle,
 
   // check 0 element
   if (mluOpGetTensorElementNum(x_desc) == 0) {
-    VLOG(5) << op_name << "skip zero element tensor.";
+    LOG_DEBUG3("{} skip zero element tensor.", op_name);
     *zero_element = true;
     return MLUOP_STATUS_SUCCESS;
   }
@@ -153,7 +153,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpAbs(mluOpHandle_t handle,
     if_stride_kernel = true;
   }
   if (if_stride_kernel) {
-    VLOG(5) << "kernel Kernel3StagePipelineWithStrideAbs";
+    LOG_DEBUG3("kernel Kernel3StagePipelineWithStrideAbs");
     PARAM_CHECK(op_name, x_desc->getDim() <= MLUOP_DIM_MAX);
     mluop::TensorShape x_shape;
     mluop::TensorShape y_shape;
@@ -163,7 +163,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpAbs(mluOpHandle_t handle,
                               k_dim, k_type, handle->queue, x_desc->getDtype(),
                               x, x_shape, y, y_shape, dim_x));
   } else {
-    VLOG(5) << "kernel Kernel3StagePipelineAbs";
+    LOG_DEBUG3("kernel Kernel3StagePipelineAbs");
     CHECK_RETURN(op_name,
                  Kernel3StagePipelineAbs(k_dim, k_type, handle->queue,
                                          x_desc->getDtype(), x, y, dim_x));

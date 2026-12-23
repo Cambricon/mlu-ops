@@ -221,14 +221,13 @@ mluOpStatus_t MLUOP_WIN_API mluOpBboxOverlaps(
   cnrtFunctionType_t k_type;
 
   policyFunc(handle, &k_dim, &k_type, batch_num_all);
-  VLOG(5) << "  kDim :[ " << k_dim.x << ", " << k_dim.y << ", " << k_dim.z
-          << " ]";
+  LOG_DEBUG3("  kDim :[ {}, {}, {} ]", k_dim.x, k_dim.y, k_dim.z);
 
-  VLOG(5) << "Launch Kernel KernelBboxOverlaps";
+  LOG_DEBUG3("Launch Kernel KernelBboxOverlaps");
   CHECK_RETURN(
       API, KernelBboxOverlaps(k_dim, k_type, handle->queue, k_datatype, bbox1,
                               bbox2, ious, rows, cols, mode, aligned, offset));
-  VLOG(5) << "Kernel KernelBboxOverlaps.";
+  LOG_DEBUG3("Kernel KernelBboxOverlaps.");
 
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;

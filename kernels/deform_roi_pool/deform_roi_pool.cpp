@@ -344,7 +344,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpDeformRoiPoolForward(
   }
   if (mluOpGetTensorElementNum(input_desc) == 0 ||
       mluOpGetTensorElementNum(output_desc) == 0) {
-    VLOG(5) << "[mluOpDeformRoiPoolForward] Skip zero element tensor";
+    LOG_DEBUG3("[mluOpDeformRoiPoolForward] Skip zero element tensor");
     return MLUOP_STATUS_SUCCESS;
   }
   PARAM_CHECK("[mluOpDeformRoiPoolForward]", input != NULL);
@@ -385,8 +385,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpDeformRoiPoolForward(
   const int channels = input_desc->getDimIndex(3);
   const int num_rois = output_desc->getDimIndex(0);
   mluOpDataType_t data_dtype = input_desc->getDtype();
-  VLOG(5) << "[mluOpDeformRoiPoolForward] Launch kernel policyFunc[" << k_dim.x
-          << ", " << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3(
+      "[mluOpDeformRoiPoolForward] Launch kernel policyFunc[{}, {}, {}].",
+      k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN(
       "[mluOpDeformRoiPoolForward]",
       KernelDeformRoiPoolForward(
@@ -429,7 +430,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpDeformRoiPoolBackward(
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (mluOpGetTensorElementNum(input_desc) == 0) {
-    VLOG(5) << "[mluOpDeformRoiPoolBackward] Skip zero element tensor";
+    LOG_DEBUG3("[mluOpDeformRoiPoolBackward] Skip zero element tensor");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -464,7 +465,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpDeformRoiPoolBackward(
     GEN_CASE_TEST_PARAM_NEW(true, true, false, 0.003, 0.003, 0);
   }
   // generate mluOpDeformRoiPoolBackward prototxt end!
-  VLOG(5) << "[mluOpDeformRoiPoolBackward] cnnlFill_v3 start.";
+  LOG_DEBUG3("[mluOpDeformRoiPoolBackward] cnnlFill_v3 start.");
   const uint32_t fill_value = 0x00;
   {
     DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle, cnnl_handle);
@@ -496,8 +497,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpDeformRoiPoolBackward(
   const int channels = input_desc->getDimIndex(3);
   const int num_rois = rois_desc->getDimIndex(0);
   mluOpDataType_t data_dtype = input_desc->getDtype();
-  VLOG(5) << "[mluOpDeformRoiPoolBackward] Launch kernel policyFunc[" << k_dim.x
-          << ", " << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3(
+      "[mluOpDeformRoiPoolBackward] Launch kernel policyFunc[{}, {}, {}].",
+      k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN("[mluOpDeformRoiPoolBackward]",
                KernelDeformRoiPoolBackward(
                    k_dim, k_type, handle->queue, data_dtype, grad_output, input,

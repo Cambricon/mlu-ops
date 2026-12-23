@@ -270,7 +270,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelForward(
   }
   // check zero element
   if (zero_element) {
-    VLOG(5) << "[mluOpDynamicPointToVoxelForward] Skip zero element tensor.";
+    LOG_DEBUG3("[mluOpDynamicPointToVoxelForward] Skip zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
   // generator
@@ -305,14 +305,14 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelForward(
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   policyFuncDynamicPointToVoxelForward(handle, &k_dim, &k_type, num_points);
-  VLOG(5) << api << " Launch [" << k_type << ", " << k_dim.x << ", " << k_dim.y
-          << ", " << k_dim.z << "].";
+  LOG_DEBUG3("{} Launch [{}, {}, {}, {}].", api, static_cast<int>(k_type),
+             k_dim.x, k_dim.y, k_dim.z);
   // 1. mask_fill coors
-  VLOG(5) << api << " launch KernelMaskFillCoorsForward start.";
+  LOG_DEBUG3("{} launch KernelMaskFillCoorsForward start.", api);
   CHECK_RETURN("[MaskFillCoorsForward]",
                KernelMaskFillCoorsForward(k_dim, k_type, handle->queue,
                                           num_points, coors));
-  VLOG(5) << api << " launch KernelMaskFillCoorsForward end.";
+  LOG_DEBUG3("{} launch KernelMaskFillCoorsForward end.", api);
 
   // 2. unique op
   {
@@ -352,7 +352,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelForward(
 
   // 3. reduce
   // fill -inf or zero
-  VLOG(5) << "cnnlFill_v3 min value start.";
+  LOG_DEBUG3("cnnlFill_v3 min value start.");
   float inf_value = 0x0;
   if (reduce_type == MLUOP_REDUCE_DMAX) {
     inf_value = -INFINITY;
@@ -367,16 +367,16 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelForward(
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
     DESTROY_CNNL_HANDLE(cnnl_handle);
   }
-  VLOG(5) << "cnnlFill_v3 min value end.";
+  LOG_DEBUG3("cnnlFill_v3 min value end.");
 
-  VLOG(5) << api << " launch KernelDynamicPointToVoxelForward start.";
+  LOG_DEBUG3("{} launch KernelDynamicPointToVoxelForward start.", api);
   CHECK_RETURN(
       "[mluOpDynamicPointToVoxelForward]",
       KernelDynamicPointToVoxelForward(
           k_dim, k_type, handle->queue, reduce_type, feats, num_points,
           num_feats, unique_coors, unique_counts, voxel_coors, voxel_num,
           point2voxel_map, voxel_points_count, voxel_feats));
-  VLOG(5) << api << " launch KernelDynamicPointToVoxelForward end.";
+  LOG_DEBUG3("{} launch KernelDynamicPointToVoxelForward end.", api);
 
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;

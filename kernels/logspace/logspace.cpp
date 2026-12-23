@@ -104,10 +104,10 @@ mluOpLogspace(mluOpHandle_t handle, const float start, const float end,
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   LogspacePolicyFunc(handle, steps, &k_dim, &k_type);
-  VLOG(5) << "[mluOpLogspace] launch kernel policyFUnc[" << k_dim.x << ", "
-          << k_dim.y << ", " << k_dim.z << "]";
+  LOG_DEBUG3("[mluOpLogspace] launch kernel policyFUnc[{}, {}, {}]", k_dim.x,
+             k_dim.y, k_dim.z);
 
-  VLOG(5) << "kernel KernelLogspace.";
+  LOG_DEBUG3("kernel KernelLogspace.");
   CHECK_RETURN("[mluOpLogspace] ", KernelLogspace(k_dim, k_type, handle->queue,
                                                   res_desc->getDtype(), start,
                                                   end, steps, base, res));

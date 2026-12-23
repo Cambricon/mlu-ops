@@ -194,15 +194,15 @@ mluOpStatus_t MLUOP_WIN_API mluOpVoxelPoolingForward(
   cnrtFunctionType_t k_type;
 
   policyFunc(handle, num_points_total, &k_dim, &k_type);
-  VLOG(5) << "[mluOpVoxelPoolingForward] launch kernel policyFunc[" << k_dim.x
-          << ", " << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3("[mluOpVoxelPoolingForward] launch kernel policyFunc[{}, {}, {}].",
+             k_dim.x, k_dim.y, k_dim.z);
 
   CHECK_RETURN("[mluOpVoxelPoolingForward]",
                KernelVoxelPoolingForward(
                    k_dim, k_type, handle->queue, batch_size, num_points,
                    num_channels, num_voxel_x, num_voxel_y, num_voxel_z,
                    geom_xyz, input_features, output_features, pos_memo));
-  VLOG(5) << "Launch Kernel KernelVoxelPoolingForward.";
+  LOG_DEBUG3("Launch Kernel KernelVoxelPoolingForward.");
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;
 }

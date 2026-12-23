@@ -99,7 +99,7 @@ mluOpPolyNms(mluOpHandle_t handle, const mluOpTensorDescriptor_t boxes_desc,
   int input_boxes_num = boxes_desc->getDimIndex(0);
 
   if (input_boxes_num == 0) {
-    VLOG(5) << API << " skip zero element tensor.";
+    LOG_DEBUG3("{} skip zero element tensor.", API);
     CNRT_CHECK(cnrtMemset(output_size, 0, sizeof(int)));
     return MLUOP_STATUS_SUCCESS;
   }

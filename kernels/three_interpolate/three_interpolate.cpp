@@ -354,7 +354,7 @@ mluOpStatus_t threeInterpolateForwardParamCheck(
   // the shape of features is [B, C, M]. currently only M equal to 0 is
   // supported
   if (features_desc->getDimIndex(2) == 0) {
-    VLOG(5) << op_name << " Skip zero element tensor.";
+    LOG_DEBUG3("{} Skip zero element tensor.", op_name);
     zero_element = true;
     return MLUOP_STATUS_SUCCESS;
   }
@@ -467,7 +467,7 @@ mluOpStatus_t threeInterpolateBackwardParamCheck(
   // the shape of grad_features is [B, C, M]. currently only M equal to 0 is
   // supported
   if (grad_features_desc->getDimIndex(2) == 0) {
-    VLOG(5) << op_name << " Skip zero element tensor.";
+    LOG_DEBUG3("{} Skip zero element tensor.", op_name);
     zero_element = true;
     return MLUOP_STATUS_SUCCESS;
   }
@@ -523,9 +523,10 @@ mluOpStatus_t MLUOP_WIN_API mluOpThreeInterpolateForward(
   policyFuncThreeInterpolate(handle, features_desc, b, c, m, n, true, &k_dim,
                              &k_type, &c_limit_size, &m_limit_size,
                              &n_limit_size);
-  VLOG(5) << "[mluOpThreeInterpolateForward] launch kernel policyFunc["
-          << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << "]";
-  VLOG(5) << "Kernel KernelThreeInterpolateForward";
+  LOG_DEBUG3(
+      "[mluOpThreeInterpolateForward] launch kernel policyFunc[{}, {}, {}]",
+      k_dim.x, k_dim.y, k_dim.z);
+  LOG_DEBUG3("Kernel KernelThreeInterpolateForward");
   CHECK_RETURN("[mluOpThreeInterpolateForward]",
                KernelThreeInterpolateForward(
                    k_dim, k_type, handle->queue, features_desc->getDtype(),
@@ -581,9 +582,10 @@ mluOpStatus_t MLUOP_WIN_API mluOpThreeInterpolateBackward(
   policyFuncThreeInterpolate(handle, grad_output_desc, b, c, m, n, false,
                              &k_dim, &k_type, &c_limit_size, &m_limit_size,
                              &n_limit_size);
-  VLOG(5) << "[mluOpThreeInterpolateBackward] launch kernel policyFunc["
-          << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << "]";
-  VLOG(5) << "Kernel KernelThreeInterpolateBackward";
+  LOG_DEBUG3(
+      "[mluOpThreeInterpolateBackward] launch kernel policyFunc[{}, {}, {}]",
+      k_dim.x, k_dim.y, k_dim.z);
+  LOG_DEBUG3("Kernel KernelThreeInterpolateBackward");
   CHECK_RETURN("[mluOpThreeInterpolateBackward]",
                KernelThreeInterpolateBackward(
                    k_dim, k_type, handle->queue, grad_output_desc->getDtype(),

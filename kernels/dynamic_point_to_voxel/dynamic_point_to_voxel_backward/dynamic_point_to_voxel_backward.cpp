@@ -216,8 +216,9 @@ static void policyFunc(const mluOpHandle_t handle, cnrtDim3_t *k_dim,
   }
   k_dim->y = 1;
   k_dim->z = 1;
-  VLOG(5) << "Launch Kernel MLUKernelDynamicPointToVoxelBackward in UNION"
-          << *k_type / 4 << " type";
+  LOG_DEBUG3(
+      "Launch Kernel MLUKernelDynamicPointToVoxelBackward in UNION{} type",
+      *k_type / 4);
 }
 
 mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelBackward(
@@ -244,7 +245,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelBackward(
     return param_check;
   }
   if (zero_element) {
-    VLOG(5) << interface_name << " Skip zero element tensor.";
+    LOG_DEBUG3("{} Skip zero element tensor.", interface_name);
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -273,9 +274,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelBackward(
   const auto grad_voxel_feats_element_num =
       mluOpGetTensorElementNum(grad_voxel_feats_desc);
   const auto grad_feats_element_num = mluOpGetTensorElementNum(grad_feats_desc);
-  VLOG(5) << interface_name << " N = " << N << ", C = " << C
-          << ", grad_voxel_feats_element_num=" << grad_voxel_feats_element_num
-          << ", grad_feats_element_num=" << grad_feats_element_num;
+  LOG_DEBUG3(
+      "{} N = {}, C = {}, grad_voxel_feats_element_num={}, "
+      "grad_feats_element_num={}",
+      interface_name, N, C, grad_voxel_feats_element_num,
+      grad_feats_element_num);
   // 1. init output
   uint64_t fill_0 = 0x0;
   {

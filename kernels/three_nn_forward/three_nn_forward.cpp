@@ -170,11 +170,11 @@ static mluOpStatus_t threeNNParamCheck(
   // check element num zero
   if (unknown_element_num == 0 || dist2_element_num == 0 ||
       idx_element_num == 0) {
-    VLOG(5) << "[mluOpThreeNNForward] Zero element tensor failure.";
+    LOG_DEBUG3("[mluOpThreeNNForward] Zero element tensor failure.");
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (known_element_num == 0) {
-    VLOG(5) << "[mluOpThreeNNForward] Skip zero element tensor.";
+    LOG_DEBUG3("[mluOpThreeNNForward] Skip zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -234,7 +234,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpThreeNNForward(
   k_dims.z = 1;
   cnrtFunctionType_t k_type = cnrtFuncTypeUnion1;
 
-  VLOG(5) << "[mluOpThreeNNForward] cnnlTranspose_v2 feature start.";
+  LOG_DEBUG3("[mluOpThreeNNForward] cnnlTranspose_v2 feature start.");
 
   const int known_dim = known_desc->getDim();
   const int known_permute[3] = {0, 2, 1};
@@ -259,9 +259,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpThreeNNForward(
   CHECK_RETURN("[mluOpThreeNNForward]",
                mluOpDestroyTensorDescriptor(known_desc_tmp));
 
-  VLOG(5) << "[mluOpThreeNNForward] cnnlTranspose_v2 feature end.";
-  VLOG(5) << "Launch Kernel KernelThreeNNForward<<<Union" << k_type / CORE_DIM
-          << ", " << k_dims.x << ", " << k_dims.y << ", " << k_dims.z << ">>>.";
+  LOG_DEBUG3("[mluOpThreeNNForward] cnnlTranspose_v2 feature end.");
+  LOG_DEBUG3("Launch Kernel KernelThreeNNForward<<<Union{}, {}, {}, {}>>>.",
+             k_type / CORE_DIM, k_dims.x, k_dims.y, k_dims.z);
   CHECK_RETURN(
       "[mluOpThreeNNForward]",
       KernelThreeNNForward(k_dims, k_type, handle->queue, input_dtype, b, n, m,

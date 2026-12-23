@@ -228,14 +228,14 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiCropForward(
   cnrtFunctionType_t k_type;
 
   policyFunc(handle, bin_num, &k_dim, &k_type);
-  VLOG(5) << "[mluOpRoiCropForward] launch kernel policyFunc[" << k_dim.x
-          << ", " << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3("[mluOpRoiCropForward] launch kernel policyFunc[{}, {}, {}].",
+             k_dim.x, k_dim.y, k_dim.z);
 
   CHECK_RETURN("[mluOpRoiCropForward]",
                KernelRoiCropForward(k_dim, k_type, handle->queue, input, grid,
                                     batch, height, width, channels, grid_n,
                                     output_h, output_w, output));
-  VLOG(5) << "Kernel KernelRoiCropForward.";
+  LOG_DEBUG3("Kernel KernelRoiCropForward.");
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;
 }
@@ -275,8 +275,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiCropBackward(
   cnrtFunctionType_t k_type;
 
   policyFunc(handle, bin_num, &k_dim, &k_type);
-  VLOG(5) << "[mluOpRoiCropBackward] launch kernel policyFunc[" << k_dim.x
-          << ", " << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3("[mluOpRoiCropBackward] launch kernel policyFunc[{}, {}, {}].",
+             k_dim.x, k_dim.y, k_dim.z);
   // gdram set zero
   float fill_value = 0;
   {
@@ -293,7 +293,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiCropBackward(
                KernelRoiCropBackward(k_dim, k_type, handle->queue, grad_output,
                                      grid, batch, height, width, channels,
                                      grid_n, output_h, output_w, grad_input));
-  VLOG(5) << "kernel KernelRoiCropBackward.";
+  LOG_DEBUG3("kernel KernelRoiCropBackward.");
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;
 }

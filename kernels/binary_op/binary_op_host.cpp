@@ -201,7 +201,7 @@ mluOpStatus_t binaryOpParamCheck(
   if ((mluOpGetTensorElementNum(input1_desc) == 0) ||
       (mluOpGetTensorElementNum(input2_desc) == 0) ||
       (mluOpGetTensorElementNum(output_desc) == 0)) {
-    VLOG(5) << op_name << " skip zero element tensor.";
+    LOG_DEBUG3("{} skip zero element tensor.", op_name);
     zero_element = true;
     return MLUOP_STATUS_SUCCESS;
   }

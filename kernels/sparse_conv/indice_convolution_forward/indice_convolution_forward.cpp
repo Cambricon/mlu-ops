@@ -605,7 +605,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetIndiceConvolutionForwardWorkspaceSize(
       mluOpGetTensorElementNum(indice_pairs_desc) == 0 ||
       mluOpGetTensorElementNum(filters_desc) == 0 ||
       mluOpGetTensorElementNum(features_out_desc) == 0) {
-    VLOG(5) << api_name << "Skip zero element tensor.";
+    LOG_DEBUG3("{} Skip zero element tensor.", api_name);
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -618,7 +618,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetIndiceConvolutionForwardWorkspaceSize(
                    api_name, handle, features_desc, nullptr, filters_desc,
                    nullptr, indice_pairs_desc, nullptr, indice_num, num_act_out,
                    nullptr, size, features_out_desc, nullptr));
-  VLOG(5) << api_name << "workspace size: " << *size << ".";
+  LOG_DEBUG3("{} workspace size: {}.", api_name, *size);
   return MLUOP_STATUS_SUCCESS;
 }
 
@@ -645,7 +645,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionForward(
       mluOpGetTensorElementNum(features_desc) == 0 ||
       mluOpGetTensorElementNum(indice_pairs_desc) == 0 ||
       mluOpGetTensorElementNum(features_out_desc) == 0) {
-    VLOG(5) << api_name << "Skip zero element tensor.";
+    LOG_DEBUG3("{} Skip zero element tensor.", api_name);
     return MLUOP_STATUS_SUCCESS;
   }
 
