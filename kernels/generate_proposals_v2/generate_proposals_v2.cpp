@@ -62,10 +62,8 @@ static void policyFunc(mluOpHandle_t handle, cnrtDim3_t *k_dim,
 mluOpStatus_t MLUOP_WIN_API mluOpGetGenerateProposalsV2WorkspaceSize(
     mluOpHandle_t handle, const mluOpTensorDescriptor_t scores_desc,
     size_t *size) {
-  LOG_FIRST_N(WARNING, 1)
-      << "[mluOpGetGenerateProposalsV2WorkspaceSize] is deprecated and will be "
-      << "removed in the future release,"
-      << "please use [mluOpGetGenerateProposalsV2WorkspaceSize_v2] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(mluOpGetGenerateProposalsV2WorkspaceSize,
+                                 mluOpGetGenerateProposalsV2WorkspaceSize_v2);
 
   const std::string API = "[mluOpGenerateProposalsV2]";
   PARAM_CHECK(API, handle != NULL);

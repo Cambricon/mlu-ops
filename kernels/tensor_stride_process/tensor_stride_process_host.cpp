@@ -408,9 +408,7 @@ static mluOpStatus_t policyFunc(mluOpHandle_t handle, cnrtDim3_t *k_dim,
 mluOpStatus_t MLUOP_WIN_API mluOpTensorStrideIn(
     mluOpHandle_t handle, const mluOpTensorDescriptor_t input_desc,
     const void *input, void *output) {
-  LOG_FIRST_N(WARNING, 1) << "[mluOpTensorStrideIn] is deprecated and will be "
-                             "removed in the future release, "
-                          << "please use [mluOpContiguous] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(mluOpTensorStrideIn, mluOpContiguous);
 
   if (handle->arch < MLUOP_MLU590) {
     uint64_t num_with_stride = shapeStrideCount(input_desc);

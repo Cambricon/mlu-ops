@@ -44,10 +44,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetSyncBatchNormBackwardReduceWorkspaceSize(
 mluOpStatus_t MLUOP_WIN_API mluOpGetSyncBatchnormBackwardReduceWorkspaceSize(
     mluOpHandle_t handle, const mluOpTensorDescriptor_t desc_x,
     size_t *workspace_size) {
-  LOG_FIRST_N(WARNING, 1)
-      << "[mluOpGetSyncBatchnormBackwardReduceWorkspaceSize] is deprecated and"
-      << " will be removed in the future release, please use "
-      << "[mluOpGetSyncBatchNormBackwardReduceWorkspaceSize] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(
+      mluOpGetSyncBatchnormBackwardReduceWorkspaceSize,
+      mluOpGetSyncBatchNormBackwardReduceWorkspaceSize);
   return mluOpGetSyncBatchNormBackwardReduceWorkspaceSize(handle, desc_x,
                                                           workspace_size);
 }
@@ -137,10 +136,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpSyncBatchnormBackwardReduce_v2(
     const mluOpTensorDescriptor_t desc_sum_dy_xmu, void *sum_dy_xmu,
     const bool needs_input_grad0, const bool needs_input_grad1,
     const bool needs_input_grad2) {
-  LOG_FIRST_N(WARNING, 1)
-      << "[mluOpSyncBatchnormBackwardReduce_v2] is deprecated and"
-      << " will be removed in the future release, please use "
-      << "[mluOpSyncBatchNormBackwardReduce_v2] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(mluOpSyncBatchnormBackwardReduce_v2,
+                                 mluOpSyncBatchNormBackwardReduce_v2);
   return mluOpSyncBatchNormBackwardReduce_v2(
       handle, desc_dz, dz, desc_x, x, desc_mean, mean, desc_invstd, invstd,
       workspace, workspace_size, desc_dfilter, dfilter, desc_dbias, dbias,

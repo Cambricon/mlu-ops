@@ -455,9 +455,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetContextParam(mluOpHandle_t handle,
  *mluOpGetLibVersion(int* major, int* minor, int* patch);
  **********************************************************************************************/
 size_t MLUOP_WIN_API mluOpGetVersion() {
-  LOG_FIRST_N(WARNING, 1) << "[mluOpGetVersion] is deprecated and will be "
-                             "removed in the future release,"
-                          << " please use [mluOpGetLibVersion] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(mluOpGetVersion, mluOpGetLibVersion);
   return MLUOP_VERSION;
 }
 void MLUOP_WIN_API mluOpGetLibVersion(int *major, int *minor, int *patch) {

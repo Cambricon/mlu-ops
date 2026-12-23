@@ -728,10 +728,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetRoiawarePool3dForwardWorkspaceSize(
     mluOpHandle_t handle, const mluOpTensorDescriptor_t rois_desc,
     const mluOpTensorDescriptor_t pts_desc,
     const mluOpTensorDescriptor_t pts_feature_desc, size_t *workspace_size) {
-  LOG_FIRST_N(WARNING, 1)
-      << "[mluOpGetRoiawarePool3dForwardWorkspaceSize] is deprecated and "
-      << "will be removed in the future release, "
-      << "please use [mluOpGetRoiAwarePool3dForwardWorkspaceSize] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(mluOpGetRoiawarePool3dForwardWorkspaceSize,
+                                 mluOpGetRoiAwarePool3dForwardWorkspaceSize);
   return mluOpGetRoiAwarePool3dForwardWorkspaceSize(
       handle, rois_desc, pts_desc, pts_feature_desc, workspace_size);
 }
@@ -748,10 +746,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiawarePool3dForward(
     const mluOpTensorDescriptor_t pts_idx_of_voxels_desc,
     void *pts_idx_of_voxels, const mluOpTensorDescriptor_t pooled_features_desc,
     void *pooled_features) {
-  LOG_FIRST_N(WARNING, 1)
-      << "[mluOpRoiawarePool3dForward] is deprecated and will be removed in "
-      << "the future release, "
-      << "please use [mluOpRoiAwarePool3dForward] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(mluOpRoiawarePool3dForward,
+                                 mluOpRoiAwarePool3dForward);
   return mluOpRoiAwarePool3dForward(
       handle, pool_method, boxes_num, pts_num, channels, rois_desc, rois,
       pts_desc, pts, pts_feature_desc, pts_feature, workspace, workspace_size,
@@ -769,10 +765,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiawarePool3dBackward(
     const void *argmax, const mluOpTensorDescriptor_t grad_out_desc,
     const void *grad_out, const mluOpTensorDescriptor_t grad_in_desc,
     void *grad_in) {
-  LOG_FIRST_N(WARNING, 1)
-      << "[mluOpRoiawarePool3dBackward] is deprecated and will be removed in "
-      << "the future release, "
-      << "please use [mluOpRoiAwarePool3dBackward] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(mluOpRoiawarePool3dBackward,
+                                 mluOpRoiAwarePool3dBackward);
   return mluOpRoiAwarePool3dBackward(
       handle, pool_method, boxes_num, out_x, out_y, out_z, channels,
       max_pts_each_voxel, pts_idx_of_voxels_desc, pts_idx_of_voxels,
