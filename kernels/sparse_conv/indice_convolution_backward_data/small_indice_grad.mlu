@@ -1,0 +1,163 @@
+/*************************************************************************
+ * Copyright (C) [2022] by Cambricon, Inc.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included
+ * in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+ * OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ * IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ * CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+ * TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+ * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *************************************************************************/
+#include "kernels/sparse_conv/indice_convolution_backward_data/indice_convolution_backward_data.h"
+
+#include "core/logging.h"
+#include "kernels/kernel.h"
+
+// The host limits the input and output to 128 rows with at most 64 channels.
+__mlu_global__ void MLUBlockSmallIndiceGrad(
+    const float *dy, const float *weights, const int *pairs, float *dx,
+    SmallIndiceGradParams p) {
+  __nram__ float local_dy[128 * 64];
+  __nram__ float local_w[16384];
+  __nram__ float raw_w[16384];
+  __nram__ int local_pairs[16 * 2 * 128];
+  __nram__ float local_dx[128 * 64];
+  __nram__ float product[64];
+  __nram__ float sum[64];
+
+  const int begin = taskId * p.rows_in / taskDim;
+  const int end = (taskId + 1) * p.rows_in / taskDim;
+  const int row_size = p.offsets * p.dxc;
+  const int weight_bytes = row_size * p.dyc * sizeof(float);
+  __memcpy(local_dy, dy, p.rows_out * p.dyc * sizeof(float), GDRAM2NRAM);
+  __memcpy(local_pairs, pairs, p.offsets * 2 * p.rows_in * sizeof(int),
+           GDRAM2NRAM);
+  if (p.hwcn) {
+    __memcpy(raw_w, weights, weight_bytes, GDRAM2NRAM);
+    __bang_transpose(local_w, raw_w, row_size, p.dyc);
+  } else {
+    __memcpy(local_w, weights, weight_bytes, GDRAM2NRAM);
+  }
+
+  // A row belongs to a single task. Keep duplicates in (offset, pair) order.
+  const int elements = (end - begin) * p.dxc;
+  __bang_write_value(local_dx, elements, 0.0f);
+#if __BANG_ARCH__ == 617
+  if (!p.hwcn && p.dxc == 64 && p.dyc >= 16) {
+    // Reuse the unused HWCN transpose buffer for ordered (k, x, y) triples.
+    // There are at most 16 * 128 pairs and 4 * 64 entries in each float tile.
+    constexpr int lanes = 4;
+    __nram__ float batch[64 * lanes * 64];
+    float *grads = raw_w;
+    float *channel_grads = grads + lanes * 64;
+    float *acc = channel_grads + lanes * 64;
+    int *mask = reinterpret_cast<int *>(acc + lanes * 64);
+    int *upper = mask + 128;
+    int *offsets = upper + 128;
+    int *selected_dst = offsets + 16 * 128;
+    int *selected_src = selected_dst + 16 * 128;
+    int total = 0;
+    for (int k = 0; k < p.offsets; ++k) {
+      const int count = p.counts[k];
+      if (count == 0) {
+        continue;
+      }
+      int *dst = local_pairs + 2 * k * p.rows_in;
+      int *src = dst + p.rows_in;
+      __bang_ge_scalar(mask, dst, begin, count);
+      __bang_lt_scalar(upper, dst, end, count);
+      __bang_and(mask, mask, upper, count);
+      __bang_ge_scalar(upper, src, 0, count);
+      __bang_and(mask, mask, upper, count);
+      __bang_lt_scalar(upper, src, p.rows_out, count);
+      __bang_and(mask, mask, upper, count);
+      const int hits = __bang_count(mask, count);
+      if (hits > 0) {
+        __bang_filter(selected_dst + total, dst, mask, count);
+        __bang_filter(selected_src + total, src, mask, count);
+        __bang_write_value(offsets + total, hits, k);
+        total += hits;
+      }
+    }
+
+    // Fold independent pairs into the vector width, never into the reduction.
+    for (int start = 0; start < total; start += lanes) {
+      const int n = total - start < lanes ? total - start : lanes;
+      const int width = n * 64;
+      for (int lane = 0; lane < n; ++lane) {
+        const int k = offsets[start + lane];
+        const int y = selected_src[start + lane];
+        __bang_move(batch + lane * 64, local_w + k * 64, 64 * sizeof(float),
+                    width * sizeof(float), row_size * sizeof(float), p.dyc - 1);
+        __bang_move(grads + lane * p.dyc, local_dy + y * p.dyc,
+                    p.dyc * sizeof(float));
+      }
+      __bang_transpose(channel_grads, grads, n, p.dyc);
+      __bang_expand_mul(batch, batch, channel_grads, p.dyc * n, 64);
+      __bang_write_value(acc, width, 0.0f);
+      int c = 0;
+      for (; c + 8 <= p.dyc; c += 8) {
+#pragma unroll
+        for (int t = 0; t < 8; ++t) {
+          __bang_add(acc, acc, batch + (c + t) * width, width);
+        }
+      }
+      for (; c < p.dyc; ++c) {
+        __bang_add(acc, acc, batch + c * width, width);
+      }
+      // Multiple pairs can share a row. Commit in the CPU reference order.
+      for (int lane = 0; lane < n; ++lane) {
+        float *row = local_dx + (selected_dst[start + lane] - begin) * 64;
+        __bang_add(row, row, acc + lane * 64, 64);
+      }
+    }
+    __memcpy(dx + begin * 64, local_dx, elements * sizeof(float), NRAM2GDRAM);
+    return;
+  }
+#endif
+  for (int k = 0; k < p.offsets; ++k) {
+    int *dst = local_pairs + 2 * k * p.rows_in;
+    int *src = dst + p.rows_in;
+    for (int i = 0; i < p.counts[k]; ++i) {
+      const int x = dst[i];
+      if (x < begin || x >= end) {
+        continue;
+      }
+      const int y = src[i];
+      if (y < 0 || y >= p.rows_out) {
+        continue;
+      }
+      float *row = local_dx + (x - begin) * p.dxc;
+      float *grad = local_dy + y * p.dyc;
+      float *w = local_w + k * p.dxc;
+      __bang_mul_scalar(sum, w, grad[0], p.dxc);
+      for (int c = 1; c < p.dyc; ++c) {
+        __bang_mul_scalar(product, w + c * row_size, grad[c], p.dxc);
+        __bang_add(sum, sum, product, p.dxc);
+      }
+      __bang_add(row, row, sum, p.dxc);
+    }
+  }
+  __memcpy(dx + begin * p.dxc, local_dx, elements * sizeof(float), NRAM2GDRAM);
+}
+
+mluOpStatus_t MLUOP_WIN_API KernelSmallIndiceGrad(
+    cnrtDim3_t dim, cnrtQueue_t queue, const void *dy, const void *filters,
+    const void *pairs, void *dx, SmallIndiceGradParams params) {
+  KERNEL_CHECK(MLUBlockSmallIndiceGrad<<<dim, cnrtFuncTypeBlock, queue>>>(
+      static_cast<const float *>(dy), static_cast<const float *>(filters),
+      static_cast<const int *>(pairs), static_cast<float *>(dx), params));
+  return MLUOP_STATUS_SUCCESS;
+}
