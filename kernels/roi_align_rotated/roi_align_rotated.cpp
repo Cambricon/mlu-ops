@@ -121,8 +121,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAlignRotatedForward(
 
   LOG_DEBUG3("pool_height: {}, pool_width: {}, channel: {}, roi nums: {}.",
              pooled_height, pooled_width, channel, rois_nums);
-  LOG_DEBUG3("batch: {}, height: {}, width: {}, sample_ratio: {}.", batch, height,
-             width, sample_ratio);
+  LOG_DEBUG3("batch: {}, height: {}, width: {}, sample_ratio: {}.", batch,
+             height, width, sample_ratio);
 
   if (MLUOP_GEN_CASE_ON_NEW) {
     GEN_CASE_START("roi_align_rotated_forward", "ROI_ALIGN_ROTATED_FORWARD");

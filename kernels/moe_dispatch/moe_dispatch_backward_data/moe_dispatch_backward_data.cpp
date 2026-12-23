@@ -204,8 +204,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpMoeDispatchBackwardData(
   int core_num_per_cluster =
       mluop::runtime::getCoreNumOfEachUnionCapability(handle);
   LOG_DEBUG3(
-      "{} Launch Kernel <<<Union{}, {}, {}, {}>>> core num per cluster: {}", API,
-      k_type / core_num_per_cluster, k_dim.x, k_dim.y, k_dim.z,
+      "{} Launch Kernel <<<Union{}, {}, {}, {}>>> core num per cluster: {}",
+      API, k_type / core_num_per_cluster, k_dim.x, k_dim.y, k_dim.z,
       core_num_per_cluster);
 
   mluOpDataType_t data_type = grad_input_desc->getDtype();
