@@ -139,9 +139,7 @@ class LogMessage {
 // 日志引擎单例
 class LogEngine {
  public:
-  // 兼容正常运行期的配置接口，借用引用不能跨越退出清理。
-  static LogEngine &instance();
-  // 日志调用持有强引用直到写入完成。退出清理关闭入口后返回空指针。
+  // 日志和配置调用持有强引用直到操作完成。退出清理关闭入口后返回空指针。
   static std::shared_ptr<LogEngine> acquire();
 
   LogEngine(const LogEngine &) = delete;
@@ -297,7 +295,6 @@ class LogEngine {
 
   LogEngine();
   ~LogEngine() = default;
-  static const std::shared_ptr<LogEngine>& owner();
 
   // severity -> spdlog level（仅 spdlog 语义用，显示不走 %L）。
   static spdlog::level::level_enum cvtSeverityToSpdlog(Severity severity);

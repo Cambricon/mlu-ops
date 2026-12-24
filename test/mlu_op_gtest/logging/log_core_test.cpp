@@ -125,7 +125,7 @@ TEST(LogModuleDeathTest, ErrorSkipsGlobalAndModuleConfiguration) {
         setenv(kEnvMaxLogLevel, "ERROR", 1);
         setenv(kEnvModuleLevels, "gen_case=ERROR", 1);
         static std::vector<Record> received;
-        LogEngine::instance().setLogCallback(
+        mluOpSetLogCallback(
             [](int severity, const char *, const char *body) {
               received.emplace_back(static_cast<Severity>(severity), body);
             });
@@ -166,7 +166,7 @@ TEST(LogModuleDeathTest, ExplicitThresholdAndLazyArguments) {
           if (!info && !debug) std::_Exit(2);
           std::fputs("received", stderr);
         };
-        LogEngine::instance().setLogCallback(callback);
+        mluOpSetLogCallback(callback);
         LOG_INFO(format(), ++arg_calls);
         LOG_DEBUG1(LogModule::GenCase, format(), ++arg_calls);
         LOG_INFO(LogModule::GenCase, format(), ++arg_calls);
@@ -258,39 +258,38 @@ TEST(LogModuleDeathTest, GenCaseCallbackCanChangeMode) {
 }
 
 TEST(LogEngineTest, SetGetRoundTrip) {
-  LogEngine& engine = LogEngine::instance();
-  engine.setMaxLogLevel(static_cast<int>(Severity::kInfo));
-  EXPECT_EQ(engine.maxLogLevel(), 3);
-  EXPECT_TRUE(engine.shouldLog(Severity::kInfo));
-  EXPECT_FALSE(engine.shouldLog(Severity::kDebug1));
+  LogEngine::setMaxLogLevel(static_cast<int>(Severity::kInfo));
+  EXPECT_EQ(LogEngine::maxLogLevel(), 3);
+  EXPECT_TRUE(LogEngine::shouldLog(Severity::kInfo));
+  EXPECT_FALSE(LogEngine::shouldLog(Severity::kDebug1));
   // 还原，避免影响后续用例。
-  engine.setMaxLogLevel(static_cast<int>(Severity::kError));
+  LogEngine::setMaxLogLevel(static_cast<int>(Severity::kError));
 }
 
 TEST(LogEngineTest, ClampOutOfRange) {
-  LogEngine& engine = LogEngine::instance();
-  engine.setMaxLogLevel(100);
-  EXPECT_EQ(engine.maxLogLevel(), kMaxSeverity);
-  engine.setMaxLogLevel(-5);
-  EXPECT_EQ(engine.maxLogLevel(), kMinSeverity);
+  LogEngine::setMaxLogLevel(100);
+  EXPECT_EQ(LogEngine::maxLogLevel(), kMaxSeverity);
+  LogEngine::setMaxLogLevel(-5);
+  EXPECT_EQ(LogEngine::maxLogLevel(), kMinSeverity);
   // 还原。
-  engine.setMaxLogLevel(static_cast<int>(Severity::kError));
+  LogEngine::setMaxLogLevel(static_cast<int>(Severity::kError));
 }
 
 TEST(LogEngineTest, CallbackFunctionName) {
-  LogEngine& engine = LogEngine::instance();
+  const auto engine = LogEngine::acquire();
+  ASSERT_NE(engine, nullptr);
   // 确保 kError（severity 0）放行，触发真实 Emit → callback sink。
-  engine.setMaxLogLevel(static_cast<int>(Severity::kError));
+  LogEngine::setMaxLogLevel(static_cast<int>(Severity::kError));
 
   g_captured_function_name[0] = '\0';
-  engine.setLogCallback(CaptureCallback);
+  engine->setLogCallback(CaptureCallback);
 
   // 构造 LogMessage 触发真实 Emit → callback sink。
   LogMessage(__FILE__, __LINE__, Severity::kError).stream()
       << "callback functionName probe";
 
   // 清理回调，避免影响后续用例。
-  engine.setLogCallback(nullptr);
+  engine->setLogCallback(nullptr);
 
   // functionName 暂固定传空指针（栈回溯解析暂缓，见 §12.17），回调收到空串。
   EXPECT_STREQ(g_captured_function_name, "")
@@ -298,21 +297,22 @@ TEST(LogEngineTest, CallbackFunctionName) {
 }
 
 TEST(LogEngineTest, CallbackExceptionsAreContained) {
-  LogEngine& engine = LogEngine::instance();
-  engine.setMaxLogLevel(static_cast<int>(Severity::kError));
-  engine.setLogCallback(ThrowingCallback);
+  const auto engine = LogEngine::acquire();
+  ASSERT_NE(engine, nullptr);
+  LogEngine::setMaxLogLevel(static_cast<int>(Severity::kError));
+  engine->setLogCallback(ThrowingCallback);
 
   testing::internal::CaptureStderr();
   EXPECT_NO_THROW({
     LogMessage(__FILE__, __LINE__, Severity::kError).stream()
         << "stream callback exception probe";
   });
-  EXPECT_NO_THROW(engine.EmitFmt(Severity::kError, __FILE__, __LINE__,
-                                 "fmt callback exception probe"));
+  EXPECT_NO_THROW(LogEngine::EmitFmt(Severity::kError, __FILE__, __LINE__,
+                                     "fmt callback exception probe"));
   const std::string error_output = testing::internal::GetCapturedStderr();
   EXPECT_NE(error_output.find("callback failure"), std::string::npos);
 
-  engine.setLogCallback(nullptr);
+  engine->setLogCallback(nullptr);
 }
 
 }  // namespace

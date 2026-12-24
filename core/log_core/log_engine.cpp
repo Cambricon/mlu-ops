@@ -326,20 +326,15 @@ class FileSink final : public spdlog::sinks::base_sink<std::mutex> {
   std::ofstream stream_;
 };
 
-const std::shared_ptr<LogEngine>& LogEngine::owner() {
+std::shared_ptr<LogEngine> LogEngine::acquire() {
+  std::lock_guard<std::mutex> lock(engine_mutex);
+  if (!logEngineAlive()) return {};
+
   static const std::shared_ptr<LogEngine> engine(
       new LogEngine, [](LogEngine* p) { delete p; });
   // 逆序析构：先在锁内关闭入口，再释放单例引用，最后一次写入可在此后完成。
   static StopLogAcquisition stop;
   return engine;
-}
-
-LogEngine& LogEngine::instance() { return *owner(); }
-
-std::shared_ptr<LogEngine> LogEngine::acquire() {
-  std::lock_guard<std::mutex> lock(engine_mutex);
-  if (!logEngineAlive()) return {};
-  return owner();
 }
 
 LogEngine::LogEngine() : color_print_(getBoolEnvVar(kEnvColorPrint, true)) {
