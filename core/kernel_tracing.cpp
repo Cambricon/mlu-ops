@@ -172,7 +172,7 @@ static void logCnrtInvokeKernel(
 
 static void __attribute__((constructor)) _my_init() {
   DBG_LOG("{} ctor", __FILE__);
-  if (VLOG_IS_ON(7)) {
+  if (mluop::log::LogEngine::shouldLog(mluop::log::Severity::kDebug4)) {
     auto idx = mluop::pubsub::Publisher::subscribe(
         mluop::pubsub::EventType::CNRT_INVOKE_KERNEL,
         (void (*)(const void *, void *))logCnrtInvokeKernel, nullptr);
