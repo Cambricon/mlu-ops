@@ -21,40 +21,44 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  *************************************************************************/
 
-#include <string>
-
 #include "mlu_op.h"
 #include "core/log_core/log_engine.h"
 
 extern "C" {
 
+// 退出清理关闭入口后，忽略合法的配置请求并返回成功。
 mluOpStatus_t MLUOP_WIN_API mluOpSetMaxLogLevel(MluOpLogLevel level) {
-  mluop::log::LogEngine::setMaxLogLevel(static_cast<int>(level));
+  if (mluop::log::logEngineAlive()) {
+    mluop::log::LogEngine::setMaxLogLevel(static_cast<int>(level));
+  }
   return MLUOP_STATUS_SUCCESS;
 }
 
 mluOpStatus_t MLUOP_WIN_API mluOpSetLogColorPrint(int color) {
-  mluop::log::LogEngine::instance().setColorPrint(color != 0);
+  if (auto engine = mluop::log::LogEngine::acquire()) {
+    engine->setColorPrint(color != 0);
+  }
   return MLUOP_STATUS_SUCCESS;
 }
 
 mluOpStatus_t MLUOP_WIN_API mluOpSetLogFile(const char* file_name) {
-  if (file_name == nullptr) {
-    // 空指针：关闭日志落盘。
-    mluop::log::LogEngine::instance().disableLogFile();
-    return MLUOP_STATUS_SUCCESS;
-  }
-  if (file_name[0] == '\0') {
-    // 空串：非法参数。
+  if (file_name != nullptr && file_name[0] == '\0') {
     return MLUOP_STATUS_BAD_PARAM;
   }
-  mluop::log::LogEngine::instance().setLogFile(std::string(file_name));
+  if (auto engine = mluop::log::LogEngine::acquire()) {
+    if (file_name == nullptr) {
+      engine->disableLogFile();
+    } else {
+      engine->setLogFile(file_name);
+    }
+  }
   return MLUOP_STATUS_SUCCESS;
 }
 
 mluOpStatus_t MLUOP_WIN_API mluOpSetLogCallback(MluOpLogCallback callback) {
-  mluop::log::LogEngine::instance().setLogCallback(
-      reinterpret_cast<mluop::log::LogCallback>(callback));
+  if (auto engine = mluop::log::LogEngine::acquire()) {
+    engine->setLogCallback(reinterpret_cast<mluop::log::LogCallback>(callback));
+  }
   return MLUOP_STATUS_SUCCESS;
 }
 
