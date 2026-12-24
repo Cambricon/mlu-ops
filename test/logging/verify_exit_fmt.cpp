@@ -86,6 +86,15 @@ void checkClosed() {
   }
 }
 
+void expectStatus(const char* operation, mluOpStatus_t actual,
+                  mluOpStatus_t expected = MLUOP_STATUS_SUCCESS) {
+  if (actual != expected) {
+    std::fprintf(stderr, "%s returned %d, expected %d\n", operation, actual,
+                 expected);
+    std::abort();
+  }
+}
+
 struct EarlyLogger {
   std::promise<void> entered;
   std::promise<void> resume;
@@ -105,6 +114,19 @@ struct EarlyLogger {
     checkClosed();
     resume.set_value();
     worker.join();
+
+    // 此时最后一个在途引用已释放；重新指定同一文件也应保留已写入的两行。
+    expectStatus("disable log file", mluOpSetLogFile(nullptr));
+    expectStatus("reopen log file", mluOpSetLogFile(log_path));
+    expectStatus("empty log filename", mluOpSetLogFile(""),
+                 MLUOP_STATUS_BAD_PARAM);
+    expectStatus("disable color", mluOpSetLogColorPrint(0));
+    expectStatus("clear callback", mluOpSetLogCallback(nullptr));
+    expectStatus("set max level", mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR));
+    if (mluop::log::LogEngine::maxLogLevel() != MLUOP_LOG_LEVEL_DEBUG4) {
+      std::fputs("Log level changed after shutdown\n", stderr);
+      std::abort();
+    }
     checkClosed();
 
     std::ifstream file(log_path);

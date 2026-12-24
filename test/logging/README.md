@@ -52,6 +52,7 @@ cd /tmp   # verify_logfile 会在 cwd 生成 mlu_op_auto_log，建议临时目�
 `verify_exit_fmt` 的真正判据在程序内部：退出期读取临时日志文件，与
 `main-log-hello` + 在途消息逐字节比对，并核对回调次数（回调模式 1、无回调 0）；
 任一不符即 `abort()`（非零退出）。stdout 里“无 exit-period”是给人看的冗余检查。
+工作线程退出后，用例还会调用四个日志配置接口，检查返回值、原日志文件内容和原日志等级。
 
 ## 备注
 
