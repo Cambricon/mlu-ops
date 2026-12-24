@@ -26,7 +26,10 @@
 #include <string>
 #include "kernels/fft/fft.h"
 
-mluOpStatus_t makeFFT1dPolicy(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan);
+#define DIRECTION 2  // FORWARD and BACKWARD
+
+mluOpStatus_t computeC2C1DMatmulResourceSize(mluOpHandle_t handle,
+                                             mluOpFFTPlan_t fft_plan);
 
 mluOpStatus_t setFFT1dReserveArea(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
                                   const std::string api);
