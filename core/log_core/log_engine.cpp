@@ -475,6 +475,14 @@ LogMessage::LogMessage(std::string file, int line, Severity severity)
     : file_(file), line_(line), severity_(severity) {}
 
 LogMessage::~LogMessage() {
+  // 被等级过滤的流式日志（默认等级 ERROR 下 LOG(INFO)/LOG(WARNING) 必被丢弃）
+  // 必须在 acquire() 之前返回：否则每行都要取全局 engine_mutex 并做 shared_ptr
+  // 引用计数，把无锁并行退化为全局串行（8 线程实测约 12x）。流式日志不携带
+  // module，此处只看 severity，与 Emit() 内部的 shouldLog 完全一致；提前返回
+  // 还顺带省掉 stream_.str() 的整串拷贝。
+  if (!LogEngine::shouldLog(severity_)) {
+    return;
+  }
   if (auto engine = LogEngine::acquire()) {
     engine->Emit(severity_, file_, line_, stream_.str());
   }
