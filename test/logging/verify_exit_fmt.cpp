@@ -40,18 +40,21 @@
 namespace {
 
 using mluop::log::LogModule;
-char log_path[] = "verify_exit_fmt.XXXXXX";
+// 放 /tmp：即使用例失败退出也不弄脏工作目录。
+char log_path[] = "/tmp/verify_exit_fmt.XXXXXX";
 
 // 等待同步点：上限 10s，防止实现错误把整个回归卡死，超时按失败处理。
-void waitFor(std::promise<void>& signal) {
-  if (signal.get_future().wait_for(std::chrono::seconds(10)) !=
-      std::future_status::ready) {
+// future 由 main 在线程启动前预取，避免 get_future 与 set_value 跨线程并发。
+void waitFor(std::future<void>& signal) {
+  if (signal.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {
     std::abort();
   }
 }
 
-// 全局等级放行所有消息：只有入口关闭才能阻止格式串与实参求值、写入。
+// 全局等级放行所有消息：只有入口关闭才能阻止发射。
 void checkClosed() {
+  // fmt 路径：宏在调用 EmitFmt 前已用 logEngineAlive() 短路，格式串与实参
+  // 都不应求值。
   int args = 0;
   int formats = 0;
   auto format = [&] {
@@ -64,7 +67,21 @@ void checkClosed() {
   LOG_INFO(LogModule::GenCase, format(), ++args);
   LOG_DEBUG1(format(), ++args);
   LOG_DEBUG1(LogModule::GenCase, format(), ++args);
-  if (args != 0 || formats != 0 || mluop::log::logEngineAlive()) {
+  if (args != 0 || formats != 0) {
+    std::abort();
+  }
+
+  // 流式路径：LOG()/VLOG() 的实参按设计总会被求值（先流入 stringstream），
+  // 唯一的关闭防线是 LogMessage::~LogMessage 里 acquire() 返回空指针。这里
+  // 必须走到 acquire()，否则该分支无人覆盖。用计数器证明实参确实被求值，
+  // 未发射由 ~EarlyLogger 的落盘内容精确比对兜底。
+  int stream_args = 0;
+  LOG(ERROR) << "exit-period-stream " << ++stream_args;
+  VLOG(1) << "exit-period-vlog " << ++stream_args;
+  if (stream_args != 2) {
+    std::abort();
+  }
+  if (mluop::log::logEngineAlive()) {
     std::abort();
   }
 }
@@ -72,13 +89,15 @@ void checkClosed() {
 struct EarlyLogger {
   std::promise<void> entered;
   std::promise<void> resume;
+  std::future<void> entered_future;
+  std::future<void> resume_future;
   std::thread worker;
   bool use_callback = true;
   int callbacks = 0;
 
   void pause() {
     entered.set_value();
-    waitFor(resume);
+    waitFor(resume_future);
   }
 
   ~EarlyLogger() {
@@ -119,12 +138,18 @@ int main(int argc, char** argv) {
   } else if (argc != 1) {
     std::abort();
   }
-  // 固定环境：不受运行目录外部的 MLUOP_LOG_* 干扰。
-  setenv("MLUOP_LOG_ONLY_SHOW", "1", 1);
-  setenv("MLUOP_LOG_MODULE_LEVELS", "gen_case=INFO", 1);
+  // 固定环境：不受外部 MLUOP_LOG_* 干扰。模块阈值（gen_case）不在此用例
+  // 覆盖范围内：全局 DEBUG4 下 shouldLog(sev) 恒真，模块表不会被查询。
+  if (setenv("MLUOP_LOG_ONLY_SHOW", "1", 1) != 0 ||
+      setenv("MLUOP_MIN_VLOG_LEVEL", "1", 1) != 0) {
+    std::abort();
+  }
   const int fd = mkstemp(log_path);
   if (fd == -1) std::abort();
   close(fd);
+  // 预取 future：所有 get_future 在线程启动前完成。
+  early.entered_future = early.entered.get_future();
+  early.resume_future = early.resume.get_future();
   mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG4);
   mluOpSetLogFile(log_path);
   LOG_ERROR("main-log-hello");
@@ -145,6 +170,6 @@ int main(int argc, char** argv) {
                fmt::streamed(DelayedValue{}));
     });
   }
-  waitFor(early.entered);
+  waitFor(early.entered_future);
   return 0;
 }
