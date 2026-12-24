@@ -24,15 +24,15 @@
 // 分进程验证，避免两个在途调用互相延长引擎寿命，掩盖其中一条路径的问题。
 #include <unistd.h>
 
-#include <chrono>
+#include <chrono>  // NOLINT(build/c++11)
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <future>
+#include <future>  // NOLINT(build/c++11)
 #include <iterator>
 #include <string>
-#include <thread>
+#include <thread>  // NOLINT(build/c++11)
 
 #include "core/logging.h"
 #include "fmt/ostream.h"
