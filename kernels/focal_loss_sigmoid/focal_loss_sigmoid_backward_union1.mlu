@@ -126,12 +126,22 @@ __mlu_func__ void storeOutputBwd(T *gdram_output, const int8_t *nram_output,
   }
 }
 
+__mlu_func__ void oneMinus(float *dst, const float *src, int32_t count) {
+#if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
+  __bang_sub_scalar(dst, 1.0f, src, count);
+#else
+  __bang_mul_scalar(dst, src, -1.0f, count);
+  __bang_add_scalar(dst, dst, 1.0f, count);
+#endif
+}
+
 template <typename T>
 __mlu_func__ void coreCompute(int8_t *nram_input, const T *nram_weight,
                               const float *nram_flt_min, int8_t *nram_pt,
                               int8_t *nram_alpha_t, int8_t *nram_temp,
                               int8_t *nram_target, const float *nram_gamma,
                               int8_t *nram_output, const float alpha,
+                              const float gamma,
                               const int32_t compute_num, const int32_t deal_n,
                               const int32_t total_c, const bool pingpong_flag,
                               const int32_t nram_offset,
@@ -152,71 +162,169 @@ __mlu_func__ void coreCompute(int8_t *nram_input, const T *nram_weight,
                       compute_num);
   }
 
-  // 0. alpha_t = alpha - 1
-  __bang_write_value((float *)nram_alpha_t, compute_num, (float)(alpha - 1.0));
+  // Store -alpha_t directly to avoid negating the full tile later.
+  __bang_write_value((float *)nram_alpha_t, compute_num, -(alpha - 1.0f));
 
-  // 1. pt = 1 - sigmoid(x)
-  __mluop_sigmoid((float *)nram_pt, (float *)nram_input, NULL, 0, compute_num);
-  __bang_mul_scalar((float *)nram_pt, (float *)nram_pt, (float)(-1),
-                    compute_num);
-  __bang_add_scalar((float *)nram_pt, (float *)nram_pt, (float)1, compute_num);
-
-  // 2. pt      = target[n] == c ? sigmoid(x) : 1 - sigmoid(x)
-  //    alpha_t = target[n] == c ? alpha      : alpha - 1
   const int32_t nfu_align_num = NFU_ALIGN_SIZE / sizeof(float);
-  for (int n = 0; n < deal_n; n++) {
-    const int32_t target_value = ((int32_t *)nram_target)[n];
-    if (target_value >= total_c || target_value < 0) continue;
-    int32_t c_offset = 0;
-    if (has_weight) {
-      int32_t c_align_num = nfu_align_num;
-      if (sizeof(T) == sizeof(half)) {
-        c_align_num += nfu_align_num;
+#if __BANG_ARCH__ == 592
+  if (!has_weight && total_c <= 256 && deal_n >= 2 && gamma == 2.0f) {
+    focalSignInput((float *)nram_input, (float *)nram_alpha_t,
+                   (float *)nram_temp, (int32_t *)nram_target, deal_n, total_c,
+                   compute_num, alpha, true);
+    focalSigmoid((float *)nram_pt, (float *)nram_input, compute_num);
+  } else
+#endif
+  {
+    // Compute sigmoid(x) before selecting the per-class probability.
+#if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
+    focalSigmoid((float *)nram_pt, (float *)nram_input, compute_num);
+#else
+    __mluop_sigmoid((float *)nram_pt, (float *)nram_input, NULL, 0,
+                    compute_num);
+#endif
+
+    // 2. pt      = target[n] == c ? sigmoid(x) : 1 - sigmoid(x)
+    //   -alpha_t = target[n] == c ? -alpha     : 1 - alpha
+
+#if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
+    if (!has_weight && total_c % 16 == 0 && total_c <= 256 && deal_n >= 2) {
+      float *mask = (float *)nram_input;
+      float *tmp = (float *)nram_temp;
+      focalLossTargetMask<false>(mask, tmp, (int32_t *)nram_target, deal_n, total_c);
+      oneMinus(tmp, (float *)nram_pt, compute_num);
+      __bang_select((float *)nram_pt, mask, (float *)nram_pt, tmp, compute_num);
+      __bang_select((float *)nram_alpha_t, mask, -alpha, (float *)nram_alpha_t,
+                    compute_num);
+    } else
+#endif
+    {
+      oneMinus((float *)nram_pt, (float *)nram_pt, compute_num);
+      for (int n = 0; n < deal_n; n++) {
+        const int32_t target_value = ((int32_t *)nram_target)[n];
+        if (target_value >= total_c || target_value < 0) continue;
+        int32_t c_offset = 0;
+        if (has_weight) {
+          int32_t c_align_num = nfu_align_num;
+          if (sizeof(T) == sizeof(half)) {
+            c_align_num += nfu_align_num;
+          }
+          c_offset = PAD_UP(total_c, c_align_num);
+        } else {
+          c_offset = total_c;
+        }
+        int32_t idx = n * c_offset + target_value;
+        *((float *)nram_pt + idx) = 1.0 - *((float *)nram_pt + idx);
+        *((float *)nram_alpha_t + idx) = -alpha;
       }
-      c_offset = PAD_UP(total_c, c_align_num);
-    } else {
-      c_offset = total_c;
     }
-    int32_t idx = n * c_offset + target_value;
-    *((float *)nram_pt + idx) = 1.0 - *((float *)nram_pt + idx);
-    *((float *)nram_alpha_t + idx) = alpha;
+  }
+  // 3. temp = -alpha_t * pow(1 - pt, gamma)
+  if (gamma == 2.0f) {
+#if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
+    __asm__ volatile(
+        "fuse.nram.f32 [%[t]], %[n], 0x3F800000, .sub([%[p]]), "
+        ".square(), .mul([%[a]]);" ::[t] "r"(nram_temp),
+        [n] "r"(compute_num), [p] "r"(nram_pt), [a] "r"(nram_alpha_t)
+        : "memory");
+#else
+    oneMinus((float *)nram_temp, (float *)nram_pt, compute_num);
+    __bang_mul((float *)nram_temp, (float *)nram_temp, (float *)nram_temp,
+               compute_num);
+    __bang_mul((float *)nram_temp, (float *)nram_temp, (float *)nram_alpha_t,
+               compute_num);
+#endif
+  } else {
+    oneMinus((float *)nram_temp, (float *)nram_pt, compute_num);
+    __bang_cycle_maxequal((float *)nram_temp, (float *)nram_temp,
+                          (float *)nram_flt_min, compute_num, nfu_align_num);
+    computeLogE((float *)nram_temp, (float *)nram_temp, compute_num);
+    __bang_cycle_mul((float *)nram_temp, (float *)nram_temp,
+                     (float *)nram_gamma, compute_num, nfu_align_num);
+    __mluop_exp((float *)nram_temp, (float *)nram_temp, NULL, 0, compute_num);
+    __bang_mul((float *)nram_temp, (float *)nram_temp, (float *)nram_alpha_t,
+               compute_num);
   }
 
-  // 3. temp = -alpha_t * e^(gamma * log(max(1 - pt, FLT_MIN))
-  __bang_mul_scalar((float *)nram_temp, (float *)nram_pt, (float)(-1),
-                    compute_num);
-  __bang_add_scalar((float *)nram_temp, (float *)nram_temp, (float)(1),
-                    compute_num);
-  __bang_cycle_maxequal((float *)nram_temp, (float *)nram_temp,
-                        (float *)nram_flt_min, compute_num, nfu_align_num);
-  computeLogE((float *)nram_temp, (float *)nram_temp, compute_num);
-  __bang_cycle_mul((float *)nram_temp, (float *)nram_temp, (float *)nram_gamma,
-                   compute_num, nfu_align_num);
-  __mluop_exp((float *)nram_temp, (float *)nram_temp, NULL, 0, compute_num);
-  __bang_mul((float *)nram_temp, (float *)nram_temp, (float *)nram_alpha_t,
-             compute_num);
-  __bang_mul_scalar((float *)nram_temp, (float *)nram_temp, (float)(-1),
-                    compute_num);
+  // 4. Multiply 1 - pt - gamma * pt * log(max(pt, FLT_MIN)) by temp.
+#if __BANG_ARCH__ == 617 && __MLU_SRAM_SIZE__ != 0
+  // Fuse the clamp, log and both products on 617. The constant folds
+  // -gamma = -2 into the FP32 base conversion used by computeLogE.
+  if (gamma == 2.0f) {
+    __asm__ volatile(
+        "fuse.nram.f32 [%[o]], %[n], [%[p]], .max(0x00800000), .log2(), "
+        ".mul(0xBFB17217), .mul([%[p]]);" ::[o] "r"(nram_output),
+        [n] "r"(compute_num), [p] "r"(nram_pt)
+        : "memory");
+    __asm__ volatile(
+        "fuse.nram.f32 [%[o]], %[n], [%[o]], .sub([%[p]]), .add(0x3F800000), "
+        ".mul([%[t]]);" ::[o] "r"(nram_output),
+        [n] "r"(compute_num), [p] "r"(nram_pt), [t] "r"(nram_temp)
+        : "memory");
+  } else
+#endif
+  {
+#if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
+#if __BANG_ARCH__ == 617
+    __asm__ volatile(
+        "fuse.nram.f32 [%[o]], %[n], [%[p]], .max(0x00800000), .log2();" ::
+            [o] "r"(nram_output),
+        [n] "r"(compute_num), [p] "r"(nram_pt)
+        : "memory");
+#else
+    __bang_maxeq_scalar((float *)nram_output, (float *)nram_pt, FLT_MIN,
+                        compute_num);
+    __bang_log2((float *)nram_output, (float *)nram_output, compute_num);
+#endif
+#if __BANG_ARCH__ != 617
+    // 0x3FB17217 is twice the FP32 log conversion factor 0x3F317217.
+    if (gamma == 2.0f) {
+      __asm__ volatile(
+          "fuse.nram.f32 [%[out]], %[n], [%[out]], .mul(0x3FB17217), "
+          ".mul([%[pt]]), .add([%[pt]]);" ::[out] "r"(nram_output),
+          [n] "r"(compute_num), [pt] "r"(nram_pt)
+          : "memory");
+    } else
+#endif
+    {
+      // Match computeLogE's conversion factor and keep the multiplication
+      // order.
+      __asm__ volatile(
+          "fuse.nram.f32 [%[out]], %[n], [%[out]], .mul(0x3F317217), "
+          ".mul([%[pt]]), .mul(%[g]), .add([%[pt]]);" ::[out] "r"(nram_output),
+          [n] "r"(compute_num), [pt] "r"(nram_pt), [g] "r"(gamma)
+          : "memory");
+    }
+#elif __BANG_ARCH__ == 592
+    __bang_maxeq_scalar((float *)nram_output, (float *)nram_pt, FLT_MIN,
+                        compute_num);
+    __bang_log2((float *)nram_output, (float *)nram_output, compute_num);
+    const float log_scale =
+        gamma == 2.0f ? 1.38629424571991f : 0.693147122859955f;
+    __bang_mul_scalar((float *)nram_output, (float *)nram_output, log_scale,
+                      compute_num);
+    __bang_mul((float *)nram_output, (float *)nram_output, (float *)nram_pt,
+               compute_num);
+    if (gamma != 2.0f)
+      __bang_mul_scalar((float *)nram_output, (float *)nram_output, gamma,
+                        compute_num);
+    __bang_add((float *)nram_output, (float *)nram_output, (float *)nram_pt,
+               compute_num);
+#else
+    __bang_cycle_maxequal((float *)nram_output, (float *)nram_pt,
+                          (float *)nram_flt_min, compute_num, nfu_align_num);
+    computeLogE((float *)nram_output, (float *)nram_output, compute_num);
+    __bang_mul((float *)nram_output, (float *)nram_output, (float *)nram_pt,
+               compute_num);
+    __bang_cycle_mul((float *)nram_output, (float *)nram_output,
+                     (float *)nram_gamma, compute_num, nfu_align_num);
+    __bang_add((float *)nram_output, (float *)nram_output, (float *)nram_pt,
+               compute_num);
+#endif
+    oneMinus((float *)nram_output, (float *)nram_output, compute_num);
 
-  // 4. output = 1 - pt - gamma * pt * log(max(pt, FLT_MIN))
-  __bang_cycle_maxequal((float *)nram_output, (float *)nram_pt,
-                        (float *)nram_flt_min, compute_num, nfu_align_num);
-  computeLogE((float *)nram_output, (float *)nram_output, compute_num);
-  __bang_mul((float *)nram_output, (float *)nram_output, (float *)nram_pt,
-             compute_num);
-  __bang_cycle_mul((float *)nram_output, (float *)nram_output,
-                   (float *)nram_gamma, compute_num, nfu_align_num);
-  __bang_add((float *)nram_output, (float *)nram_output, (float *)nram_pt,
-             compute_num);
-  __bang_mul_scalar((float *)nram_output, (float *)nram_output, (float)(-1),
-                    compute_num);
-  __bang_add_scalar((float *)nram_output, (float *)nram_output, (float)(1),
-                    compute_num);
-
-  // 5. output = output * temp
-  __bang_mul((float *)nram_output, (float *)nram_output, (float *)nram_temp,
-             compute_num);
-
+    __bang_mul((float *)nram_output, (float *)nram_output, (float *)nram_temp,
+               compute_num);
+  }
   if (sizeof(T) == sizeof(half)) {
     __bang_float2half_rd((half *)nram_output, (float *)nram_output,
                          compute_num);
@@ -241,9 +349,14 @@ __mlu_func__ void coreCompute(int8_t *nram_input, const T *nram_weight,
 
 template <typename T>
 __mlu_func__ void focalLossSigmoidBackwardBlock(
-    const T *input, const int32_t *target, const T *weight, const float gamma,
-    const float alpha, const int32_t total_n, const int32_t deal_n,
-    const int32_t total_c, T *output) {
+    const T* input, const int32_t* target, const T* weight, const float gamma,
+    const float alpha, const int32_t total_n, int32_t deal_n,
+    const int32_t total_c, T* output) {
+#if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
+  if (!weight && total_c <= 256 && total_c % 16 == 0 && gamma == 2.0f &&
+      deal_n * total_c > kFocalTileElements)
+    deal_n = kFocalTileElements / total_c;
+#endif
   // params per time slice
   int32_t deal_num = deal_n * total_c;
   int32_t deal_size = deal_num * sizeof(float);
@@ -356,7 +469,7 @@ __mlu_func__ void focalLossSigmoidBackwardBlock(
   // diagram of PINGPONG: C0 and L1
   if (loop_per_core > 1) {
     coreCompute(nram_input, nram_weight, nram_flt_min, nram_pt, nram_alpha_t,
-                nram_temp, nram_target, nram_gamma, nram_output, alpha,
+                nram_temp, nram_target, nram_gamma, nram_output, alpha, gamma,
                 compute_num, deal_n, total_c, PING, ping_pong_offset,
                 has_weight);
     loadInputBwd(nram_input, nram_target, base_addr_input, base_addr_target,
@@ -369,7 +482,7 @@ __mlu_func__ void focalLossSigmoidBackwardBlock(
       storeOutputBwd(base_addr_output, nram_output, deal_n, total_c, PING,
                      has_weight, ping_pong_offset, i * deal_num);
       coreCompute(nram_input, nram_weight, nram_flt_min, nram_pt, nram_alpha_t,
-                  nram_temp, nram_target, nram_gamma, nram_output, alpha,
+                  nram_temp, nram_target, nram_gamma, nram_output, alpha, gamma,
                   compute_num, deal_n, total_c, PONG, ping_pong_offset,
                   has_weight);
       loadInputBwd(nram_input, nram_target, base_addr_input, base_addr_target,
@@ -379,7 +492,7 @@ __mlu_func__ void focalLossSigmoidBackwardBlock(
       storeOutputBwd(base_addr_output, nram_output, deal_n, total_c, PONG,
                      has_weight, ping_pong_offset, i * deal_num);
       coreCompute(nram_input, nram_weight, nram_flt_min, nram_pt, nram_alpha_t,
-                  nram_temp, nram_target, nram_gamma, nram_output, alpha,
+                  nram_temp, nram_target, nram_gamma, nram_output, alpha, gamma,
                   compute_num, deal_n, total_c, PING, ping_pong_offset,
                   has_weight);
       loadInputBwd(nram_input, nram_target, base_addr_input, base_addr_target,
@@ -395,7 +508,7 @@ __mlu_func__ void focalLossSigmoidBackwardBlock(
                      has_weight, ping_pong_offset,
                      (loop_per_core - 2) * deal_num);
       coreCompute(nram_input, nram_weight, nram_flt_min, nram_pt, nram_alpha_t,
-                  nram_temp, nram_target, nram_gamma, nram_output, alpha,
+                  nram_temp, nram_target, nram_gamma, nram_output, alpha, gamma,
                   compute_num, deal_n, total_c, PONG, ping_pong_offset,
                   has_weight);
     } else {
@@ -403,7 +516,7 @@ __mlu_func__ void focalLossSigmoidBackwardBlock(
                      has_weight, ping_pong_offset,
                      (loop_per_core - 2) * deal_num);
       coreCompute(nram_input, nram_weight, nram_flt_min, nram_pt, nram_alpha_t,
-                  nram_temp, nram_target, nram_gamma, nram_output, alpha,
+                  nram_temp, nram_target, nram_gamma, nram_output, alpha, gamma,
                   compute_num, deal_n, total_c, PING, ping_pong_offset,
                   has_weight);
     }
@@ -413,7 +526,7 @@ __mlu_func__ void focalLossSigmoidBackwardBlock(
   if (loop_per_core > 0) {
     if (loop_per_core == 1) {
       coreCompute(nram_input, nram_weight, nram_flt_min, nram_pt, nram_alpha_t,
-                  nram_temp, nram_target, nram_gamma, nram_output, alpha,
+                  nram_temp, nram_target, nram_gamma, nram_output, alpha, gamma,
                   compute_num, deal_n, total_c, PING, ping_pong_offset,
                   has_weight);
       __sync();
@@ -463,7 +576,7 @@ __mlu_func__ void focalLossSigmoidBackwardBlock(
                  taskId * rem_num_per_core);
     __sync();
     coreCompute(nram_input, nram_weight, nram_flt_min, nram_pt, nram_alpha_t,
-                nram_temp, nram_target, nram_gamma, nram_output, alpha,
+                nram_temp, nram_target, nram_gamma, nram_output, alpha, gamma,
                 rem_num_per_core_align, rem_n_per_core, total_c, PING,
                 ping_pong_offset, has_weight);
     __sync();
@@ -476,7 +589,7 @@ __mlu_func__ void focalLossSigmoidBackwardBlock(
                  taskId * rem_num_per_core);
     __sync();
     coreCompute(nram_input, nram_weight, nram_flt_min, nram_pt, nram_alpha_t,
-                nram_temp, nram_target, nram_gamma, nram_output, alpha,
+                nram_temp, nram_target, nram_gamma, nram_output, alpha, gamma,
                 rem_num_for_last_align, rem_n_for_last, total_c, PING,
                 ping_pong_offset, has_weight);
     __sync();

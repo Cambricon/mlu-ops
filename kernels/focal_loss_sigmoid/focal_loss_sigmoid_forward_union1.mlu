@@ -127,14 +127,106 @@ __mlu_func__ void compute(const focalLossSigmoidPreference_t prefer,
   const int32_t c_num =
       has_weight ? PAD_UP(c_seg, NFU_ALIGN_SIZE / sizeof(float)) : c_seg;
 
+#if __BANG_ARCH__ == 592 || (__BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0)
+  if (!has_weight && !partition_nc && prefer == COMPUTATION_HIGH_PRECISION &&
+      gamma == 2.0f && c_num <= 256 && n_seg >= 2
+#if __BANG_ARCH__ != 592
+      && deal_num >= 64 && c_num % 16 == 0
+#endif
+  ) {
+#if __BANG_ARCH__ == 592
+    __bang_write_value(output, deal_num, alpha - 1.0f);
+    focalSignInput(input, output, compute_a, target, n_seg, c_num, deal_num,
+                   alpha, false);
+#else
+    // Reserve disjoint packed predicates for the target and infinity checks.
+    float *pred = output + PAD_UP((deal_num + 31) / 32, 32);
+    focalLossTargetMask<true>(output, compute_a, target, n_seg, c_num);
+    __bang_mul_scalar(compute_a, input, -1.0f, deal_num);
+    __bang_select(input, output, compute_a, input, deal_num);
+#endif
+    // For signed logit x and q = sigmoid(x), log(1-q) equals
+    // log(max(q,1-q)) - max(x,0). This avoids a second exp and reciprocal
+    // and stays finite for large positive logits even when q rounds to 1.
+    focalSigmoid(compute_a, input, deal_num);
+#if __BANG_ARCH__ == 592
+    __bang_mul_scalar(compute_b, compute_a, -1.0f, deal_num);
+    __bang_add_scalar(compute_b, compute_b, 1.0f, deal_num);
+#else
+    __bang_sub_scalar(compute_b, 1.0f, compute_a, deal_num);
+#endif
+    __bang_maxequal(compute_b, compute_b, compute_a, deal_num);
+#if __BANG_ARCH__ == 592
+    __bang_mul(compute_a, compute_a, compute_a, deal_num);
+#endif
+    __bang_maxeq_scalar(input, input, 0.0f, deal_num);
+    // At +inf, q is 1. Substitute -log(FLT_MIN) for the infinite term.
+#if __BANG_ARCH__ == 592
+    __bang_mul(output, output, compute_a, deal_num);
+    constexpr int inf = 0x7f800000;
+    constexpr int correction = inf ^ 0x42aeac50;  // FP32 87.33654475
+    int32_t *mask = (int32_t *)compute_a;
+    __bang_eq_scalar(mask, (int32_t *)input, inf, deal_num);
+    __bang_mul_scalar(mask, mask, correction, deal_num);
+    __bang_bxor((int32_t *)input, (int32_t *)input, mask, deal_num);
+#else
+    __bang_le_bitindex(pred, input, FLT_MAX, deal_num);
+    __bang_select(input, pred, input, 87.33654475f, deal_num);
+#endif
+#if __BANG_ARCH__ == 617
+    __asm__ volatile(
+        "fuse.nram.f32 [%[b]], %[n], [%[b]], .log2(), .mul(0x3F317217), "
+        ".sub([%[x]]);" ::[b] "r"(compute_b),
+        [n] "r"(deal_num), [x] "r"(input)
+        : "memory");
+#else
+    __mluop_log(compute_b, compute_b, NULL, 0, deal_num);
+    __bang_sub(compute_b, compute_b, input, deal_num);
+#endif
+#if __BANG_ARCH__ != 592
+    __bang_write_value(input, deal_num, alpha - 1.0f);
+    __bang_select(input, output, -alpha, input, deal_num);
+    __asm__ volatile(
+        "fuse.nram.f32 [%[o]], %[n], [%[a]], .square(), .mul([%[x]]), "
+        ".mul([%[b]]);" ::[o] "r"(output),
+        [n] "r"(deal_num), [a] "r"(compute_a), [x] "r"(input),
+        [b] "r"(compute_b)
+        : "memory");
+#else
+    __bang_mul(output, output, compute_b, deal_num);
+#endif
+    return;
+  }
+#endif
   // 0. p = sigmoid(x)
+#if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
+  focalSigmoid(compute_b, input, deal_num);
+#else
   __mluop_sigmoid(compute_b, input, NULL, 0, deal_num);
-  __bang_write_value(output, deal_num, float(alpha - 1));
+#endif
 
+#if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
+  if (!has_weight && !partition_nc && prefer != COMPUTATION_FAST &&
+      c_num % 16 == 0 && c_num <= 256 && n_seg >= 2) {
+    focalLossTargetMask<true>(compute_a, output, target, n_seg, c_num);
+    __bang_mul_scalar(output, input, -1.0f, deal_num);
+    __bang_select(input, compute_a, output, input, deal_num);
+    __bang_sub_scalar(output, 1.0f, compute_b, deal_num);
+    __bang_add_scalar(output, output, FLT_MIN, deal_num);
+    __bang_select(compute_b, compute_a, output, compute_b, deal_num);
+    __bang_write_value(output, deal_num, alpha - 1.0f);
+    __bang_select(output, compute_a, -alpha, output, deal_num);
+  } else
+#endif
   if (prefer == COMPUTATION_FAST) {
+    __bang_write_value(output, deal_num, alpha - 1.0f);
     /********* COMPUTATION_FAST *********/
+#if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
+    __bang_sub_scalar(input, 1.0f, compute_b, deal_num);
+#else
     __bang_mul_scalar(input, compute_b, (float)-1, deal_num);
     __bang_add_scalar(input, input, (float)1, deal_num);
+#endif
 
     for (int32_t i = 0; i < n_seg; ++i) {
       const int32_t t = *((uint32_t *)target + i);
@@ -154,27 +246,8 @@ __mlu_func__ void compute(const focalLossSigmoidPreference_t prefer,
         *((float *)output + index) = -alpha;
       }
     }
-
-    // 1. (1-pt) ^ gamma:
-    //        log(1-pt) -> log(1-pt)*gamma -> exp[log(1-pt)*gamma]
-    if (gamma == float(0.0)) {
-      __bang_write_value(compute_a, deal_num, (float)1.0);
-    } else {
-      __bang_log2(compute_a, compute_b, deal_num);
-      __bang_mul_scalar(compute_a, compute_a, (float)gamma, deal_num);
-      __bang_pow2(compute_a, compute_a, deal_num);
-    }
-
-    // 2. output = -alpha_t * (1 - pt) ^ gamma
-    __bang_mul(output, compute_a, output, deal_num);
-
-    // 3. output *= log[max(pt, FTL_MIN)]
-    __bang_write_value(compute_a, deal_num, (float)FLT_MIN);
-    __bang_maxequal(input, compute_a, input, deal_num);
-    __mluop_log(compute_b, input, NULL, 0, deal_num);
-    __bang_mul(output, compute_b, output, deal_num);
-
   } else {
+    __bang_write_value(output, deal_num, alpha - 1.0f);
     /********* COMPUTATION_HIGH_PRECISION *********/
     for (int32_t i = 0; i < n_seg; ++i) {
       const int32_t t = *((uint32_t *)target + i);
@@ -194,33 +267,39 @@ __mlu_func__ void compute(const focalLossSigmoidPreference_t prefer,
         *((float *)output + index) = -alpha;
       }
     }
+  }
 
-    // 1. (1-pt) ^ gamma:
-    //        log(1-pt) -> log(1-pt)*gamma -> exp[log(1-pt)*gamma]
-    if (gamma == float(0.0)) {
-      __bang_write_value(compute_a, deal_num, (float)1.0);
-    } else {
-      __bang_log2(compute_a, compute_b, deal_num);
-      __bang_mul_scalar(compute_a, compute_a, (float)gamma, deal_num);
-      __bang_pow2(compute_a, compute_a, deal_num);
-    }
-
+  // Both preferences now hold 1 - pt in compute_b and -alpha_t in output.
+  // For gamma == 0 the modulation factor is one, even at pt == 1.
+  if (gamma == 2.0f) {
+    __bang_mul(compute_a, compute_b, compute_b, deal_num);
     __bang_mul(output, compute_a, output, deal_num);
+  } else if (gamma != 0.0f) {
+    __bang_log2(compute_a, compute_b, deal_num);
+    __bang_mul_scalar(compute_a, compute_a, gamma, deal_num);
+    __bang_pow2(compute_a, compute_a, deal_num);
+    __bang_mul(output, compute_a, output, deal_num);
+  }
 
+  if (prefer == COMPUTATION_FAST) {
+    // output *= log(max(pt, FLT_MIN))
+    __bang_write_value(compute_a, deal_num, (float)FLT_MIN);
+    __bang_maxequal(input, compute_a, input, deal_num);
+    __mluop_log(compute_b, input, NULL, 0, deal_num);
+    __bang_mul(output, compute_b, output, deal_num);
+  } else {
     // 2. log(pt)
     // max = max(0, -x)  t
     //     = max(0, x)   otherwise
     __bang_write_value(compute_b, deal_num, (float)0);
     __bang_maxequal(compute_b, compute_b, input, deal_num);
 
-    // log(p_t) = ln{1 / [e^(-max)+ e^(-max-x)]} - max   t
-    //          = ln{1 / [e^(-max)+ e^(-max+x)]} - max   otherwise
-    __bang_mul_scalar(compute_a, compute_b, (float)-1, deal_num);
-    __bang_add(input, compute_a, input, deal_num);
-    __mluop_exp(compute_a, compute_a, NULL, 0, deal_num);
+    // With m = max(0, x), exp(-m) + exp(x-m) = 1 + exp((x-m)-m).
+    // Subtract m twice to avoid overflow in 2*m and retain inf-inf for +inf.
+    __bang_sub(input, input, compute_b, deal_num);
+    __bang_sub(input, input, compute_b, deal_num);
     __mluop_exp(input, input, NULL, 0, deal_num);
-
-    __bang_add(compute_a, compute_a, input, deal_num);
+    __bang_add_scalar(compute_a, input, 1.0f, deal_num);
     __bang_recip(compute_a, compute_a, deal_num);
 
     // filter NAN
@@ -229,13 +308,17 @@ __mlu_func__ void compute(const focalLossSigmoidPreference_t prefer,
     __mluop_log(compute_a, compute_a, NULL, 0, deal_num);
 
     // filter INF
+#if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
+    __bang_le_bitindex(input, compute_b, FLT_MAX, deal_num);
+    __bang_select(compute_b, input, compute_b, 0.0f, deal_num);
+#else
     __bang_le_scalar(input, compute_b, (float)FLT_MAX, deal_num);
     __bang_float2int32((int32_t *)input, input, deal_num, 0);
-    __nram__ int32_t table[COMPUTE_COUNT_ALIGN] = {0, (int32_t)0xffffffff};
-    __bang_lut((int32_t *)input, (uint32_t *)input, table, (uint32_t)deal_num,
-               COMPUTE_COUNT_ALIGN);  // NOLINT
+    // Turn the 0/1 predicate into a 0/all-bits-set mask.
+    __bang_mul_scalar((int32_t *)input, (int32_t *)input, -1, deal_num);
     __bang_band((int8_t *)compute_b, (int8_t *)compute_b, (int8_t *)input,
                 sizeof(float) * deal_num);  // NOLINT
+#endif
     __bang_sub(compute_a, compute_a, compute_b, deal_num);
 
     // 3. output = alpha_t * p_t^r * [-log(p_t)]
@@ -489,9 +572,14 @@ __mlu_func__ void partitionInput(const focalLossSigmoidPreference_t prefer,
     }
     const int32_t remain_size =
         MAX_NRAM_SIZE - weight_size - reservered_align_size;
-    const int32_t n_seg =
-        remain_size / (split_pipeline_num * c_num * sizeof(float) +
-                       split_target_num * sizeof(int32_t));
+    int32_t n_seg = remain_size / (split_pipeline_num * c_num * sizeof(float) +
+                                   split_target_num * sizeof(int32_t));
+#if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
+    if (!has_weight && c_num <= 256 && c_num % 16 == 0 && gamma == 2.0f &&
+        n * c_num <= (2 * kFocalTileElements) &&
+        n_seg * c_num > kFocalTileElements)
+      n_seg = kFocalTileElements / c_num;
+#endif
     const int32_t split_pipeline_size =
         PAD_UP(c_num * n_seg * sizeof(float), NFU_ALIGN_SIZE);
     const int32_t compute_size = 2 * split_pipeline_size;
