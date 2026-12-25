@@ -247,15 +247,13 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dForward(
      Maximum y- or z-dimension of a grid of thread blocks
      should be less than 65536 in cuda. */
   if (boxes_num >= THRESHOLD_OF_BOXES_NUM_AND_CHANNELS) {
-    LOG(ERROR) << API << " Check failed: "
-               << "boxes_num should be less than "
-               << THRESHOLD_OF_BOXES_NUM_AND_CHANNELS << ".";
+    LOG_ERROR("{} Check failed: boxes_num should be less than {}.", API,
+              THRESHOLD_OF_BOXES_NUM_AND_CHANNELS);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
   if (channels >= THRESHOLD_OF_BOXES_NUM_AND_CHANNELS) {
-    LOG(ERROR) << API << " Check failed: "
-               << "pts_num should be less than "
-               << THRESHOLD_OF_BOXES_NUM_AND_CHANNELS << ".";
+    LOG_ERROR("{} Check failed: pts_num should be less than {}.", API,
+              THRESHOLD_OF_BOXES_NUM_AND_CHANNELS);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
 
@@ -263,18 +261,18 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dForward(
      so it's limited by the size of NRAM memory space. */
   if (rois_desc->getDtype() == MLUOP_DTYPE_FLOAT) {
     if (max_pts_each_voxel > THRESHOLD_OF_MAX_PTS_EACH_VOXEL_FLOAT_FORWARD) {
-      LOG(ERROR) << API << " Check failed: "
-                 << "When the data type is float, "
-                    "max_pts_each_voxel cannot be greater than "
-                 << THRESHOLD_OF_MAX_PTS_EACH_VOXEL_FLOAT_FORWARD << ".";
+      LOG_ERROR(
+          "{} Check failed: When the data type is float, "
+          "max_pts_each_voxel cannot be greater than {}.",
+          API, THRESHOLD_OF_MAX_PTS_EACH_VOXEL_FLOAT_FORWARD);
       return MLUOP_STATUS_NOT_SUPPORTED;
     }
   } else {
     if (max_pts_each_voxel > THRESHOLD_OF_MAX_PTS_EACH_VOXEL_HALF_FORWARD) {
-      LOG(ERROR) << API << " Check failed: "
-                 << "When the data type is half, "
-                    "max_pts_each_voxel cannot be greater than "
-                 << THRESHOLD_OF_MAX_PTS_EACH_VOXEL_HALF_FORWARD << ".";
+      LOG_ERROR(
+          "{} Check failed: When the data type is half, "
+          "max_pts_each_voxel cannot be greater than {}.",
+          API, THRESHOLD_OF_MAX_PTS_EACH_VOXEL_HALF_FORWARD);
       return MLUOP_STATUS_NOT_SUPPORTED;
     }
   }
@@ -298,15 +296,19 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dForward(
   // product of boxes_num and pts_num < 2^31
   size_t product_boxesNum_ptsNum = (size_t)boxes_num * (size_t)pts_num;
   if (product_boxesNum_ptsNum > (size_t)INT32_MAX) {
-    LOG(ERROR) << API << " Check failed: "
-               << "product of boxes_num and pts_num should be less than 2^31.";
+    LOG_ERROR(
+        "{} Check failed: product of boxes_num and pts_num should be "
+        "less than 2^31.",
+        API);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
 
   // check workspace
   if (workspace_size > 0 && workspace == NULL) {
-    LOG(ERROR) << API << " Check failed: "
-               << "workspace shouldn't be null when workspace_size > 0.";
+    LOG_ERROR(
+        "{} Check failed: workspace shouldn't be null when "
+        "workspace_size > 0.",
+        API);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -335,8 +337,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dForward(
 
   // check arch
   if (handle->arch < MLUOP_MLU370) {
-    LOG(ERROR) << API
-               << " The operator does not match the current architecture.";
+    LOG_ERROR("{} The operator does not match the current architecture.", API);
     return MLUOP_STATUS_ARCH_MISMATCH;
   }
 
@@ -378,7 +379,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dForward(
   void *transpose_workspace =
       (int8_t *)pts_feature_workspace + pts_feature_dtype_size;
 
-  VLOG(5) << "[mluOpRoiAwarePool3dForward] cnnlTranspose pts start.";
+  LOG_DEBUG3("[mluOpRoiAwarePool3dForward] cnnlTranspose pts start.");
   int pts_dim = pts_desc->getDim();
   int pts_permute[2] = {1, 0};
   int pts_tmp_dims[2] = {0, 0};
@@ -400,9 +401,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dForward(
 
   CHECK_RETURN("[mluOpRoiAwarePool3dForward]",
                mluOpDestroyTensorDescriptor(pts_desc_tmp));
-  VLOG(5) << "[mluOpRoiAwarePool3dForward] cnnlTranspose pts end.";
+  LOG_DEBUG3("[mluOpRoiAwarePool3dForward] cnnlTranspose pts end.");
 
-  VLOG(5) << "[mluOpRoiAwarePool3dForward] cnnlTranspose pts_feature start.";
+  LOG_DEBUG3("[mluOpRoiAwarePool3dForward] cnnlTranspose pts_feature start.");
   int pts_feature_dim = pts_feature_desc->getDim();
   int pts_feature_permute[2] = {1, 0};
   int pts_feature_tmp_dims[2] = {0, 0};
@@ -427,9 +428,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dForward(
 
   CHECK_RETURN("[mluOpRoiAwarePool3dForward]",
                mluOpDestroyTensorDescriptor(pts_feature_desc_tmp));
-  VLOG(5) << "[mluOpRoiAwarePool3dForward] cnnlTranspose pts_feature end.";
+  LOG_DEBUG3("[mluOpRoiAwarePool3dForward] cnnlTranspose pts_feature end.");
 
-  VLOG(5) << "[mluOpRoiAwarePool3dForward] cnnlFill_v3 host pointer start.";
+  LOG_DEBUG3("[mluOpRoiAwarePool3dForward] cnnlFill_v3 host pointer start.");
   int argmax_initial_value = (pool_method == 0) ? -1 : 0;
   {
     DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle, cnnl_handle);
@@ -461,7 +462,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dForward(
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
     DESTROY_CNNL_HANDLE(cnnl_handle);
   }
-  VLOG(5) << "[mluOpRoiAwarePool3dForward] cnnlFill_v3 host pointer end.";
+  LOG_DEBUG3("[mluOpRoiAwarePool3dForward] cnnlFill_v3 host pointer end.");
 
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
@@ -474,20 +475,19 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dForward(
   }
 
   int core_dim = mluop::runtime::getCoreNumOfEachUnionCapability(handle);
-  VLOG(5) << "[mluOpRoiAwarePool3dForward] Launch Kernel "
-             "KernelPtsIdxOfVoxels<<< Union"
-          << k_type / core_dim << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << " >>>"
-          << " core_dim : " << core_dim;
-  VLOG(5) << "[mluOpRoiAwarePool3dForward] Launch Kernel "
-             "KernelPtsIdxOfVoxels().";
+  LOG_DEBUG3(
+      "[mluOpRoiAwarePool3dForward] Launch Kernel KernelPtsIdxOfVoxels<<< "
+      "Union{}, {}, {}, {} >>> core_dim : {}",
+      k_type / core_dim, k_dim.x, k_dim.y, k_dim.z, core_dim);
+  LOG_DEBUG3(
+      "[mluOpRoiAwarePool3dForward] Launch Kernel KernelPtsIdxOfVoxels().");
   CHECK_RETURN("[mluOpRoiAwarePool3dForward]",
                KernelPtsIdxOfVoxels(
                    k_dim, k_type, handle->queue, rois_desc->getDtype(),
                    pool_method, boxes_num, pts_num, max_pts_each_voxel, out_x,
                    out_y, out_z, rois, pts_workspace, pts_idx_of_voxels));
-  VLOG(5) << "[mluOpRoiAwarePool3dForward] Finish kernel "
-             "KernelPtsIdxOfVoxels.";
+  LOG_DEBUG3(
+      "[mluOpRoiAwarePool3dForward] Finish kernel KernelPtsIdxOfVoxels.");
 
   status = kernelRoiawarePool3dForwardPolicyFunc(handle, pooled_features_desc,
                                                  &k_dim, &k_type);
@@ -496,13 +496,13 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dForward(
     return status;
   }
 
-  VLOG(5) << "[mluOpRoiAwarePool3dForward] Launch Kernel "
-             "KernelRoiawarePool3dForward<<< Union"
-          << k_type / core_dim << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << " >>>"
-          << " core_dim : " << core_dim;
-  VLOG(5) << "[mluOpRoiAwarePool3dForward] Launch Kernel "
-             "KernelRoiawarePool3dForward().";
+  LOG_DEBUG3(
+      "[mluOpRoiAwarePool3dForward] Launch Kernel "
+      "KernelRoiawarePool3dForward<<< Union{}, {}, {}, {} >>> core_dim : {}",
+      k_type / core_dim, k_dim.x, k_dim.y, k_dim.z, core_dim);
+  LOG_DEBUG3(
+      "[mluOpRoiAwarePool3dForward] Launch Kernel "
+      "KernelRoiawarePool3dForward().");
   CHECK_RETURN(
       "[mluOpRoiAwarePool3dForward]",
       KernelRoiawarePool3dForward(
@@ -510,8 +510,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dForward(
           pool_method, boxes_num, pts_num, channels, max_pts_each_voxel, out_x,
           out_y, out_z, pts_feature_workspace, pts_idx_of_voxels,
           pooled_features, argmax));
-  VLOG(5) << "[mluOpRoiAwarePool3dForward] Finish kernel "
-             "KernelRoiawarePool3dForward.";
+  LOG_DEBUG3(
+      "[mluOpRoiAwarePool3dForward] Finish kernel "
+      "KernelRoiawarePool3dForward.");
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;
 }
@@ -599,24 +600,23 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dBackward(
      Maximum y- or z-dimension of a grid of thread blocks
      should be less than 65536 in cuda. */
   if (boxes_num >= THRESHOLD_OF_BOXES_NUM_AND_CHANNELS) {
-    LOG(ERROR) << API << " Check failed: "
-               << "boxes_num should be less than "
-               << THRESHOLD_OF_BOXES_NUM_AND_CHANNELS << ".";
+    LOG_ERROR("{} Check failed: boxes_num should be less than {}.", API,
+              THRESHOLD_OF_BOXES_NUM_AND_CHANNELS);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
   if (channels >= THRESHOLD_OF_BOXES_NUM_AND_CHANNELS) {
-    LOG(ERROR) << API << " Check failed: "
-               << "pts_num should be less than "
-               << THRESHOLD_OF_BOXES_NUM_AND_CHANNELS << ".";
+    LOG_ERROR("{} Check failed: pts_num should be less than {}.", API,
+              THRESHOLD_OF_BOXES_NUM_AND_CHANNELS);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
 
   /* max_pts_each_voxel affects the allocation of NRAM memory space,
      so it's limited by the size of NRAM memory space. */
   if (max_pts_each_voxel > THRESHOLD_OF_MAX_PTS_EACH_VOXEL_BACKWARD) {
-    LOG(ERROR) << API << " Check failed: "
-               << "max_pts_each_voxel cannot be greater than "
-               << THRESHOLD_OF_MAX_PTS_EACH_VOXEL_BACKWARD << ".";
+    LOG_ERROR(
+        "{} Check failed: max_pts_each_voxel cannot be greater than "
+        "{}.",
+        API, THRESHOLD_OF_MAX_PTS_EACH_VOXEL_BACKWARD);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
 
@@ -643,16 +643,18 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dBackward(
 
   // check arch
   if (handle->arch < MLUOP_MLU370) {
-    LOG(ERROR) << API << " Check failed: "
-               << " The operator does not match the current architecture.";
+    LOG_ERROR(
+        "{} Check failed:  The operator does not match the current "
+        "architecture.",
+        API);
     return MLUOP_STATUS_ARCH_MISMATCH;
   }
 
-  VLOG(5) << "pool_method = " << pool_method << ", boxes_num = " << boxes_num
-          << ", out_x = " << out_x << ", out_y = " << out_y
-          << ", out_z = " << out_z << ", channels = " << channels
-          << ", max_pts_each_voxel = " << max_pts_each_voxel
-          << ", points num = " << grad_in_desc->getDimIndex(0);
+  LOG_DEBUG3(
+      "pool_method = {}, boxes_num = {}, out_x = {}, out_y = {}, out_z = {}, "
+      "channels = {}, max_pts_each_voxel = {}, points num = {}",
+      pool_method, boxes_num, out_x, out_y, out_z, channels, max_pts_each_voxel,
+      grad_in_desc->getDimIndex(0));
 
   // generate mluOpRoiAwarePool3dBackward prototxt start!
   if (MLUOP_GEN_CASE_ON_NEW) {
@@ -688,8 +690,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dBackward(
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
     DESTROY_CNNL_HANDLE(cnnl_handle);
   }
-  VLOG(5)
-      << "[mluOpRoiAwarePool3dBackward] Initialize output space successfully.";
+  LOG_DEBUG3(
+      "[mluOpRoiAwarePool3dBackward] Initialize output space successfully.");
 
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
@@ -702,21 +704,22 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiAwarePool3dBackward(
   }
 
   int core_dim = mluop::runtime::getCoreNumOfEachUnionCapability(handle);
-  VLOG(5) << "[mluOpRoiAwarePool3dBackward] Launch Kernel "
-             "KernelRoiawarePool3dBackward<<< Union"
-          << k_type / core_dim << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << " >>>"
-          << " core_dim : " << core_dim;
-  VLOG(5) << "[mluOpRoiAwarePool3dBackward] Launch Kernel "
-             "KernelRoiawarePool3dBackward().";
+  LOG_DEBUG3(
+      "[mluOpRoiAwarePool3dBackward] Launch Kernel "
+      "KernelRoiawarePool3dBackward<<< Union{}, {}, {}, {} >>> core_dim : {}",
+      k_type / core_dim, k_dim.x, k_dim.y, k_dim.z, core_dim);
+  LOG_DEBUG3(
+      "[mluOpRoiAwarePool3dBackward] Launch Kernel "
+      "KernelRoiawarePool3dBackward().");
   CHECK_RETURN(
       "[mluOpRoiAwarePool3dBackward]",
       KernelRoiawarePool3dBackward(
           k_dim, k_type, handle->queue, grad_out_desc->getDtype(), pool_method,
           boxes_num, out_x, out_y, out_z, channels, max_pts_each_voxel,
           pts_idx_of_voxels, argmax, grad_out, grad_in));
-  VLOG(5) << "[mluOpRoiAwarePool3dBackward] Finish kernel "
-             "KernelRoiawarePool3dBackward.";
+  LOG_DEBUG3(
+      "[mluOpRoiAwarePool3dBackward] Finish kernel "
+      "KernelRoiawarePool3dBackward.");
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;
 }
@@ -725,10 +728,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetRoiawarePool3dForwardWorkspaceSize(
     mluOpHandle_t handle, const mluOpTensorDescriptor_t rois_desc,
     const mluOpTensorDescriptor_t pts_desc,
     const mluOpTensorDescriptor_t pts_feature_desc, size_t *workspace_size) {
-  LOG_FIRST_N(WARNING, 1)
-      << "[mluOpGetRoiawarePool3dForwardWorkspaceSize] is deprecated and "
-      << "will be removed in the future release, "
-      << "please use [mluOpGetRoiAwarePool3dForwardWorkspaceSize] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(mluOpGetRoiawarePool3dForwardWorkspaceSize,
+                                 mluOpGetRoiAwarePool3dForwardWorkspaceSize);
   return mluOpGetRoiAwarePool3dForwardWorkspaceSize(
       handle, rois_desc, pts_desc, pts_feature_desc, workspace_size);
 }
@@ -745,10 +746,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiawarePool3dForward(
     const mluOpTensorDescriptor_t pts_idx_of_voxels_desc,
     void *pts_idx_of_voxels, const mluOpTensorDescriptor_t pooled_features_desc,
     void *pooled_features) {
-  LOG_FIRST_N(WARNING, 1)
-      << "[mluOpRoiawarePool3dForward] is deprecated and will be removed in "
-      << "the future release, "
-      << "please use [mluOpRoiAwarePool3dForward] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(mluOpRoiawarePool3dForward,
+                                 mluOpRoiAwarePool3dForward);
   return mluOpRoiAwarePool3dForward(
       handle, pool_method, boxes_num, pts_num, channels, rois_desc, rois,
       pts_desc, pts, pts_feature_desc, pts_feature, workspace, workspace_size,
@@ -766,10 +765,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpRoiawarePool3dBackward(
     const void *argmax, const mluOpTensorDescriptor_t grad_out_desc,
     const void *grad_out, const mluOpTensorDescriptor_t grad_in_desc,
     void *grad_in) {
-  LOG_FIRST_N(WARNING, 1)
-      << "[mluOpRoiawarePool3dBackward] is deprecated and will be removed in "
-      << "the future release, "
-      << "please use [mluOpRoiAwarePool3dBackward] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(mluOpRoiawarePool3dBackward,
+                                 mluOpRoiAwarePool3dBackward);
   return mluOpRoiAwarePool3dBackward(
       handle, pool_method, boxes_num, out_x, out_y, out_z, channels,
       max_pts_each_voxel, pts_idx_of_voxels_desc, pts_idx_of_voxels,

@@ -83,18 +83,22 @@ static mluOpStatus_t RotatedFeatureAlignForwardPreCheck(
 
   for (int i = 0; i < input_desc->getDim(); i++) {
     if (input_desc->getDimIndex(i) != output_desc->getDimIndex(i)) {
-      LOG(ERROR)
-          << "[mluOpRotatedFeatureAlignForward] Check failed: input_desc->dims["
-          << i << "] should be equal to output_desc->getDimIndex(" << i << ").";
+      LOG_ERROR(
+          "[mluOpRotatedFeatureAlignForward] Check failed: "
+          "input_desc->dims[{}] should be equal to "
+          "output_desc->getDimIndex({}).",
+          i, i);
       return MLUOP_STATUS_BAD_PARAM;
     }
   }
 
   for (int i = 0; i < input_desc->getDim() - 1; i++) {
     if (input_desc->getDimIndex(i) != bboxes_desc->getDimIndex(i)) {
-      LOG(ERROR)
-          << "[mluOpRotatedFeatureAlignForward] Check failed: input_desc->dims["
-          << i << "] should be equal to bboxes_desc->getDimIndex(" << i << ").";
+      LOG_ERROR(
+          "[mluOpRotatedFeatureAlignForward] Check failed: "
+          "input_desc->dims[{}] should be equal to "
+          "bboxes_desc->getDimIndex({}).",
+          i, i);
       return MLUOP_STATUS_BAD_PARAM;
     }
   }
@@ -115,7 +119,8 @@ static mluOpStatus_t RotatedFeatureAlignForwardPreCheck(
   if (mluOpGetTensorElementNum(bboxes_desc) == 0 ||
       mluOpGetTensorElementNum(input_desc) == 0 ||
       mluOpGetTensorElementNum(output_desc) == 0) {
-    VLOG(5) << "[mluOpRotatedFeatureAlignForward] Zero element tensor failure.";
+    LOG_DEBUG3(
+        "[mluOpRotatedFeatureAlignForward] Zero element tensor failure.");
     return MLUOP_STATUS_BAD_PARAM;
   }
   return MLUOP_STATUS_SUCCESS;
@@ -160,20 +165,22 @@ static mluOpStatus_t RotatedFeatureAlignBackwardPreCheck(
 
   for (int i = 0; i < top_output_desc->getDim(); i++) {
     if (top_output_desc->getDimIndex(i) != bottom_input_desc->getDimIndex(i)) {
-      LOG(ERROR) << "[mluOpRotatedFeatureAlignBackward] Check failed: "
-                    "top_output_desc->dims["
-                 << i << "] should be equal to bottom_input_desc->dims[" << i
-                 << "].";
+      LOG_ERROR(
+          "[mluOpRotatedFeatureAlignBackward] Check failed: "
+          "top_output_desc->dims[{}] should be equal to "
+          "bottom_input_desc->dims[{}].",
+          i, i);
       return MLUOP_STATUS_BAD_PARAM;
     }
   }
 
   for (int i = 0; i < top_output_desc->getDim() - 1; i++) {
     if (top_output_desc->getDimIndex(i) != bboxes_desc->getDimIndex(i)) {
-      LOG(ERROR) << "[mluOpRotatedFeatureAlignBackward] Check failed: "
-                    "top_output_desc->dims["
-                 << i << "] should be equal to bboxes_desc->getDimIndex(" << i
-                 << ").";
+      LOG_ERROR(
+          "[mluOpRotatedFeatureAlignBackward] Check failed: "
+          "top_output_desc->dims[{}] should be equal to "
+          "bboxes_desc->getDimIndex({}).",
+          i, i);
       return MLUOP_STATUS_BAD_PARAM;
     }
   }
@@ -198,8 +205,8 @@ static mluOpStatus_t RotatedFeatureAlignBackwardPreCheck(
   if (mluOpGetTensorElementNum(bboxes_desc) == 0 ||
       mluOpGetTensorElementNum(top_output_desc) == 0 ||
       mluOpGetTensorElementNum(bottom_input_desc) == 0) {
-    VLOG(5)
-        << "[mluOpRotatedFeatureAlignBackward] Zero element tensor failure.";
+    LOG_DEBUG3(
+        "[mluOpRotatedFeatureAlignBackward] Zero element tensor failure.");
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -251,14 +258,15 @@ mluOpStatus_t MLUOP_WIN_API mluOpRotatedFeatureAlignForward(
   const int channels = input_desc->getDimIndex(3);
   const int offset_rois = bboxes_desc->getDimIndex(3);
   mluOpDataType_t data_dtype = input_desc->getDtype();
-  VLOG(5) << "[mluOpRotatedFeatureAlignForward] launch kernel policyFunc["
-          << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3(
+      "[mluOpRotatedFeatureAlignForward] launch kernel policyFunc[{}, {}, {}].",
+      k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN(
       "[mluOpRotatedFeatureAlignForward]",
       KernelRotatedFeatureAlignForward(
           k_dim, k_type, handle->queue, data_dtype, input, bboxes, batches,
           height, width, channels, offset_rois, spatial_scale, points, output));
-  VLOG(5) << "Kernel KernelRotatedFeatureAlignForward.";
+  LOG_DEBUG3("Kernel KernelRotatedFeatureAlignForward.");
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;
 }
@@ -296,7 +304,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpRotatedFeatureAlignBackward(
   }
   // generate mluOpRotatedFeatureAlignBackward prototxt end!
 
-  VLOG(5) << "cnnlFill_v3 start.";
+  LOG_DEBUG3("cnnlFill_v3 start.");
   const uint32_t fill_value = 0x00;
   {
     DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle, cnnl_handle);
@@ -307,7 +315,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpRotatedFeatureAlignBackward(
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
     DESTROY_CNNL_HANDLE(cnnl_handle);
   }
-  VLOG(5) << "cnnlFill_v3 end.";
+  LOG_DEBUG3("cnnlFill_v3 end.");
 
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
@@ -319,14 +327,16 @@ mluOpStatus_t MLUOP_WIN_API mluOpRotatedFeatureAlignBackward(
   const int channels = top_output_desc->getDimIndex(3);
   const int offset_rois = bboxes_desc->getDimIndex(3);
   mluOpDataType_t data_dtype = top_output_desc->getDtype();
-  VLOG(5) << "[mluOpRotatedFeatureAlignBackward] launch kernel policyFunc["
-          << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3(
+      "[mluOpRotatedFeatureAlignBackward] launch kernel policyFunc[{}, {}, "
+      "{}].",
+      k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN("[mluOpRotatedFeatureAlignBackward]",
                KernelRotatedFeatureAlignBackward(
                    k_dim, k_type, handle->queue, data_dtype, top_output, bboxes,
                    batches, height, width, channels, offset_rois, spatial_scale,
                    points, bottom_input));
-  VLOG(5) << "Kernel KernelRotatedFeatureAlignBackward.";
+  LOG_DEBUG3("Kernel KernelRotatedFeatureAlignBackward.");
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;
 }

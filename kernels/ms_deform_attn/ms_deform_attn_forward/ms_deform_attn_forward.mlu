@@ -222,11 +222,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnForward(
   const int32_t num_points = data_sampling_loc_desc->getDimIndex(4);
   // check element num zero
   if (batch_size == 0 || num_heads == 0 || channels == 0 || num_queries == 0) {
-    LOG(ERROR) << "[mluOpMsDeformAttnForward] Check failed: element num zero.";
+    LOG_ERROR("[mluOpMsDeformAttnForward] Check failed: element num zero.");
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (num_levels == 0 || num_points == 0) {
-    VLOG(5) << "cnnlFill_v3 start.";
+    LOG_DEBUG3("cnnlFill_v3 start.");
     const float fill_value = 0.0f;
     DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle, cnnl_handle);
     DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(data_col_desc,
@@ -235,8 +235,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnForward(
                           cnnl_output_desc, data_col));
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
     DESTROY_CNNL_HANDLE(cnnl_handle);
-    VLOG(5) << "cnnlFill_v3 end.";
-    VLOG(5) << "mluOpMsDeformAttnForward skip zero element.";
+    LOG_DEBUG3("cnnlFill_v3 end.");
+    LOG_DEBUG3("mluOpMsDeformAttnForward skip zero element.");
     return MLUOP_STATUS_SUCCESS;
   }
   // check im2col_step param
@@ -276,19 +276,20 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnForward(
       num_levels, num_queries, num_points);
   switch (policy) {
     default: {
-      VLOG(5) << "[mluOpMsDeformAttnForward] Policy not supported";
+      LOG_DEBUG3("[mluOpMsDeformAttnForward] Policy not supported");
       return MLUOP_STATUS_BAD_PARAM;
     }; break;
     case MS_DEFORM_ATTN_FORWARD_DEFAULT: {
       switch (k_type) {
         default: {
-          VLOG(5) << "Not Implemented";
+          LOG_DEBUG3("Not Implemented");
           break;
         }
         case cnrtFuncTypeBlock: {
-          VLOG(5)
-              << "Launch Kernel MLUKernelMsDeformAttnForwardDefault<<<Block, "
-              << k_dims.x << ", " << k_dims.y << ", " << k_dims.z << ">>>";
+          LOG_DEBUG3(
+              "Launch Kernel MLUKernelMsDeformAttnForwardDefault<<<Block, {}, "
+              "{}, {}>>>",
+              k_dims.x, k_dims.y, k_dims.z);
           KERNEL_CHECK(
               (MLUKernelMsDeformAttnForwardDefault<float>
                <<<k_dims, k_type, handle->queue>>>(
@@ -300,9 +301,10 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnForward(
           break;
         }
         case cnrtFuncTypeUnion1: {
-          VLOG(5) << "Launch Kernel MLUKernelMsDeformAttnForwardDefault<<<Union"
-                  << k_type / CORE_DIM << ", " << k_dims.x << ", " << k_dims.y
-                  << ", " << k_dims.z << ">>>";
+          LOG_DEBUG3(
+              "Launch Kernel MLUKernelMsDeformAttnForwardDefault<<<Union{}, "
+              "{}, {}, {}>>>",
+              k_type / CORE_DIM, k_dims.x, k_dims.y, k_dims.z);
           KERNEL_CHECK(
               (MLUKernelMsDeformAttnForwardDefault<float>
                <<<k_dims, k_type, handle->queue>>>(
@@ -319,13 +321,14 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnForward(
     case MS_DEFORM_ATTN_FORWARD_SMALL_CHANNEL: {
       switch (k_type) {
         default: {
-          VLOG(5) << "Not Implemented";
+          LOG_DEBUG3("Not Implemented");
           break;
         }
         case cnrtFuncTypeBlock: {
-          VLOG(5) << "Launch Kernel "
-                     "MLUKernelMsDeformAttnForwardSmallChannel<<<Block, "
-                  << k_dims.x << ", " << k_dims.y << ", " << k_dims.z << ">>>";
+          LOG_DEBUG3(
+              "Launch Kernel MLUKernelMsDeformAttnForwardSmallChannel<<<Block, "
+              "{}, {}, {}>>>",
+              k_dims.x, k_dims.y, k_dims.z);
           KERNEL_CHECK(
               (MLUKernelMsDeformAttnForwardSmallChannel<float>
                <<<k_dims, k_type, handle->queue>>>(
@@ -337,10 +340,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnForward(
           break;
         }
         case cnrtFuncTypeUnion1: {
-          VLOG(5) << "Launch Kernel "
-                     "MLUKernelMsDeformAttnForwardSmallChannel<<<Union"
-                  << k_type / CORE_DIM << ", " << k_dims.x << ", " << k_dims.y
-                  << ", " << k_dims.z << ">>>";
+          LOG_DEBUG3(
+              "Launch Kernel "
+              "MLUKernelMsDeformAttnForwardSmallChannel<<<Union{}, {}, {}, "
+              "{}>>>",
+              k_type / CORE_DIM, k_dims.x, k_dims.y, k_dims.z);
           KERNEL_CHECK(
               (MLUKernelMsDeformAttnForwardSmallChannel<float>
                <<<k_dims, k_type, handle->queue>>>(
@@ -355,9 +359,10 @@ mluOpStatus_t MLUOP_WIN_API mluOpMsDeformAttnForward(
       break;
     }
     case MS_DEFORM_ATTN_FORWARD_FAST: {
-      VLOG(5) << "Launch Kernel MLUKernelMsDeformAttnForwardFast<<<Union"
-              << k_type / CORE_DIM << ", " << k_dims.x << ", " << k_dims.y
-              << ", " << k_dims.z << ">>>";
+      LOG_DEBUG3(
+          "Launch Kernel MLUKernelMsDeformAttnForwardFast<<<Union{}, {}, {}, "
+          "{}>>>",
+          k_type / CORE_DIM, k_dims.x, k_dims.y, k_dims.z);
       KERNEL_CHECK((MLUKernelMsDeformAttnForwardFast<float>
                     <<<k_dims, k_type, handle->queue>>>(
                         (int8_t *)data_value, (int8_t *)data_spatial_shapes,

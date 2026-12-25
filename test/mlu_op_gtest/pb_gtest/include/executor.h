@@ -207,8 +207,9 @@ struct ExecuteContext {
     }
   }
   void reset() {
-    LOG(WARNING) << "Executor: reset cnrt and go on running, this may caused "
-                    "by cnrt failed.";
+    LOG_WARNING(
+        "Executor: reset cnrt and go on running, this may caused by cnrt "
+        "failed.");
     destroy();
     init();
   }
@@ -236,10 +237,10 @@ struct HostTimer {
   }
   double duration(int repeat = 1) {
     if (durations.empty()) {
-      LOG(WARNING)
-          << "Please add interface_timer_.start() before MLUOP op interface.";
-      LOG(WARNING)
-          << "Please add interface_timer_.stop() after MLUOP op interface.";
+      LOG_WARNING(
+          "Please add interface_timer_.start() before MLUOP op interface.");
+      LOG_WARNING(
+          "Please add interface_timer_.stop() after MLUOP op interface.");
       return -1;
     }
     double sum = 0;

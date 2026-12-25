@@ -63,8 +63,8 @@ mluOpLog(mluOpHandle_t handle, const mluOpComputationPreference_t prefer,
   }
   // check stride
   if (mluop::strideCaseWithNotConsistentDense(2, x_desc, y_desc)) {
-    LOG(ERROR) << op_name
-               << ": stride case with not consistent dense is not supported.";
+    LOG_ERROR("{}: stride case with not consistent dense is not supported.",
+              op_name);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
 
@@ -84,21 +84,23 @@ mluOpLog(mluOpHandle_t handle, const mluOpComputationPreference_t prefer,
   cnrtFunctionType_t k_type;
   cnrtDim3_t k_dim;
   unaryOpPolicyFunc(handle, &k_dim, &k_type, x_desc);
-  VLOG(5) << "[mluOp] Launch [" << k_type << ", " << k_dim.x << ", " << k_dim.y
-          << ", " << k_dim.z << "]";
+  LOG_DEBUG3("[mluOp] Launch [{}, {}, {}, {}]", static_cast<int>(k_type),
+             k_dim.x, k_dim.y, k_dim.z);
 
   if (base != mluOpLogBase_t::MLUOP_LOG_E &&
       base != mluOpLogBase_t::MLUOP_LOG_2 &&
       base != mluOpLogBase_t::MLUOP_LOG_10) {
-    LOG(ERROR) << "[mluOpLog] The value of base only supports e, 2 or 10"
-               << ". But now the base is " << base << ".";
+    LOG_ERROR(
+        "[mluOpLog] The value of base only supports e, 2 or 10"
+        ". But now the base is {}.",
+        static_cast<int>(base));
     return MLUOP_STATUS_BAD_PARAM;
   }
 
   float coef = getBaseFactor(handle, base);
 
   size_t element_num = mluOpGetTensorElementNum(x_desc);
-  VLOG(5) << "kernel Kernel3StagePipelineLog.";
+  LOG_DEBUG3("kernel Kernel3StagePipelineLog.");
   CHECK_RETURN(
       "[mluOpLog] ",
       (Kernel3StagePipelineLog(k_dim, k_type, handle->queue, x_desc->getDtype(),

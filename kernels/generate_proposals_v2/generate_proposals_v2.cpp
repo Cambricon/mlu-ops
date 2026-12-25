@@ -62,10 +62,8 @@ static void policyFunc(mluOpHandle_t handle, cnrtDim3_t *k_dim,
 mluOpStatus_t MLUOP_WIN_API mluOpGetGenerateProposalsV2WorkspaceSize(
     mluOpHandle_t handle, const mluOpTensorDescriptor_t scores_desc,
     size_t *size) {
-  LOG_FIRST_N(WARNING, 1)
-      << "[mluOpGetGenerateProposalsV2WorkspaceSize] is deprecated and will be "
-      << "removed in the future release,"
-      << "please use [mluOpGetGenerateProposalsV2WorkspaceSize_v2] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(mluOpGetGenerateProposalsV2WorkspaceSize,
+                                 mluOpGetGenerateProposalsV2WorkspaceSize_v2);
 
   const std::string API = "[mluOpGenerateProposalsV2]";
   PARAM_CHECK(API, handle != NULL);
@@ -365,7 +363,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpGenerateProposalsV2(
                       "rpn_rois_num_desc must be contiguous");
 
   if (n == 0) {
-    VLOG(5) << API << " skip zero element tensor.";
+    LOG_DEBUG3("{} skip zero element tensor.", API);
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -385,15 +383,18 @@ mluOpStatus_t MLUOP_WIN_API mluOpGenerateProposalsV2(
   }
 
   if (eta < 1.0) {
-    LOG(ERROR) << API << " Not support adaptive NMS. The attribute 'eta' "
-               << "should not less than 1. But received eta=[" << eta << "]";
+    LOG_ERROR(
+        "{} Not support adaptive NMS. The attribute 'eta' "
+        "should not less than 1. But received eta=[{}]",
+        API, eta);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
   if (nms_thresh <= 0) {
-    LOG(ERROR) << API
-               << " nms_thresh should be more than 0. But received nms_thresh=["
-               << nms_thresh << "]";
+    LOG_ERROR(
+        "{} nms_thresh should be more than 0. But received "
+        "nms_thresh=[{}]",
+        API, nms_thresh);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -435,16 +436,17 @@ mluOpStatus_t MLUOP_WIN_API mluOpGenerateProposalsV2(
     GEN_CASE_TEST_PARAM_NEW(true, true, false, 3e-3, 3e-3, 0);
   }
 
-  VLOG(5) << "H : " << h;
-  VLOG(5) << "W : " << w;
-  VLOG(5) << "A : " << a;
-  VLOG(5) << "N : " << n;
+  LOG_DEBUG3("H : {}", h);
+  LOG_DEBUG3("W : {}", w);
+  LOG_DEBUG3("A : {}", a);
+  LOG_DEBUG3("N : {}", n);
   const size_t hwa = h * w * a;
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   policyFunc(handle, &k_dim, &k_type, hwa);
-  VLOG(5) << "Launch Kernel KernelGenerateProposalsV2 <<<k_dim: " << k_type
-          << ", " << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << ">>>";
+  LOG_DEBUG3(
+      "Launch Kernel KernelGenerateProposalsV2 <<<k_dim: {}, {}, {}, {}>>>",
+      static_cast<int>(k_type), k_dim.x, k_dim.y, k_dim.z);
 
   if (handle->arch >= 592) {
     // 1. call cnnlTopk to sort indices: +nan > +inf > number  > -inf > -nan

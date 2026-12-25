@@ -604,8 +604,8 @@ __mlu_global__ void generateC2CFFTDFTMatrix(mluOpDataType_t data_type, int n,
 mluOpStatus_t MLUOP_WIN_API kernelC2CFFTDFTMatrix(
     cnrtDim3_t k_dim, cnrtFunctionType_t k_type, cnrtQueue_t queue,
     mluOpFFTPlan_t fft_plan, mluOpDataType_t in_r_dtype, int n) {
-  VLOG(5) << "Launch Kernel generateC2CFFTDFTMatrix<<Union" << k_type / CORE_DIM
-          << ", " << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << ">>>";
+  LOG_DEBUG3("Launch Kernel generateC2CFFTDFTMatrix<<Union{}, {}, {}, {}>>>",
+             k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
   KERNEL_CHECK((generateC2CFFTDFTMatrix<<<k_dim, k_type, queue>>>(
       in_r_dtype, n, fft_plan->matmul_addrs.dft_matrix_addr)));
   return MLUOP_STATUS_SUCCESS;
@@ -614,7 +614,7 @@ mluOpStatus_t MLUOP_WIN_API kernelC2CFFTDFTMatrix(
 mluOpStatus_t MLUOP_WIN_API kernelGenerateRFFTHalfDFTMatrix(
     cnrtDim3_t k_dim, cnrtFunctionType_t k_type, cnrtQueue_t queue,
     mluOpFFTPlan_t fft_plan, mluOpDataType_t in_r_dtype, int n) {
-  VLOG(5) << "Launch Kernel generateRFFTHalfDFTMatrix";
+  LOG_DEBUG3("Launch Kernel generateRFFTHalfDFTMatrix");
   KERNEL_CHECK((generateRFFTHalfDFTMatrix<<<k_dim, k_type, queue>>>(
       in_r_dtype, n, fft_plan->matmul_addrs.dft_matrix_addr)));
   return MLUOP_STATUS_SUCCESS;
@@ -623,7 +623,7 @@ mluOpStatus_t MLUOP_WIN_API kernelGenerateRFFTHalfDFTMatrix(
 mluOpStatus_t MLUOP_WIN_API kernelGenerateRFFTFullDFTMatrix(
     cnrtDim3_t k_dim, cnrtFunctionType_t k_type, cnrtQueue_t queue,
     mluOpFFTPlan_t fft_plan, mluOpDataType_t in_r_dtype, int row, int n) {
-  VLOG(5) << "Launch Kernel generateRFFTFullDFTMatrix";
+  LOG_DEBUG3("Launch Kernel generateRFFTFullDFTMatrix");
   KERNEL_CHECK((generateRFFTFullDFTMatrix<<<k_dim, k_type, queue>>>(
       in_r_dtype, row, n, fft_plan->matmul_addrs.dft_matrix_addr)));
   return MLUOP_STATUS_SUCCESS;
@@ -632,7 +632,7 @@ mluOpStatus_t MLUOP_WIN_API kernelGenerateRFFTFullDFTMatrix(
 mluOpStatus_t MLUOP_WIN_API kernelGenerateIRFFTHalfDFTMatrix(
     cnrtDim3_t k_dim, cnrtFunctionType_t k_type, cnrtQueue_t queue,
     mluOpFFTPlan_t fft_plan, mluOpDataType_t in_r_dtype, int n) {
-  VLOG(5) << "Launch Kernel generateIRFFTHalfDFTMatrix";
+  LOG_DEBUG3("Launch Kernel generateIRFFTHalfDFTMatrix");
   KERNEL_CHECK((generateIRFFTHalfDFTMatrix<<<k_dim, k_type, queue>>>(
       in_r_dtype, n, fft_plan->matmul_addrs.dft_matrix_addr)));
   return MLUOP_STATUS_SUCCESS;
@@ -641,7 +641,7 @@ mluOpStatus_t MLUOP_WIN_API kernelGenerateIRFFTHalfDFTMatrix(
 mluOpStatus_t MLUOP_WIN_API kernelGenerateIRFFTFullDFTMatrix(
     cnrtDim3_t k_dim, cnrtFunctionType_t k_type, cnrtQueue_t queue,
     mluOpFFTPlan_t fft_plan, mluOpDataType_t in_r_dtype, int n) {
-  VLOG(5) << "Launch Kernel kernelGenerateIRFFTFullDFTMatrix";
+  LOG_DEBUG3("Launch Kernel kernelGenerateIRFFTFullDFTMatrix");
   KERNEL_CHECK((generateIRFFTFullDFTMatrix<<<k_dim, k_type, queue>>>(
       in_r_dtype, n, fft_plan->matmul_addrs.dft_matrix_addr)));
   return MLUOP_STATUS_SUCCESS;

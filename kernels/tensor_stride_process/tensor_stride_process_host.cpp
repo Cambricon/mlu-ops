@@ -408,9 +408,7 @@ static mluOpStatus_t policyFunc(mluOpHandle_t handle, cnrtDim3_t *k_dim,
 mluOpStatus_t MLUOP_WIN_API mluOpTensorStrideIn(
     mluOpHandle_t handle, const mluOpTensorDescriptor_t input_desc,
     const void *input, void *output) {
-  LOG_FIRST_N(WARNING, 1) << "[mluOpTensorStrideIn] is deprecated and will be "
-                             "removed in the future release, "
-                          << "please use [mluOpContiguous] instead.";
+  MLUOP_WARN_DEPRECATED_API_ONCE(mluOpTensorStrideIn, mluOpContiguous);
 
   if (handle->arch < MLUOP_MLU590) {
     uint64_t num_with_stride = shapeStrideCount(input_desc);
@@ -426,9 +424,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpTensorStrideIn(
 
   policyFunc(handle, &k_dim, &k_type, input_shape.total_num);
 
-  VLOG(5) << "Launch Kernel MLUUnionKernelTensorStrideIn<<<Union"
-          << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << ">>>";
+  LOG_DEBUG3(
+      "Launch Kernel MLUUnionKernelTensorStrideIn<<<Union{}, {}, {}, {}>>>",
+      k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN("[mluOpTensorStrideIn]",
                KernelTensorStrideIn(k_dim, k_type, handle->queue, input,
                                     input_shape, output, data_type));
@@ -454,9 +452,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpTensorStrideOut(
 
   policyFunc(handle, &k_dim, &k_type, output_shape.total_num);
 
-  VLOG(5) << "Launch Kernel MLUUnionKernelTensorStrideOut<<<Union"
-          << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << ">>>";
+  LOG_DEBUG3(
+      "Launch Kernel MLUUnionKernelTensorStrideOut<<<Union{}, {}, {}, {}>>>",
+      k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN("[mluOpTensorStrideOut]",
                KernelTensorStrideOut(k_dim, k_type, handle->queue, input,
                                      output, output_shape, data_type));

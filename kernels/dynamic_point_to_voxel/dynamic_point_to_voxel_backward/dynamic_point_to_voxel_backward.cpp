@@ -51,9 +51,10 @@ static mluOpStatus_t DynamicPointToVoxelBackwardParamCheck(
   PARAM_CHECK(interface_name, handle != NULL);
   // platform check
   if (handle->arch < MLUOP_MLU370) {
-    LOG(ERROR) << interface_name
-               << "Only mlu300 and above devices are supported. "
-               << "Please check the device version!";
+    LOG_ERROR(
+        "{}Only mlu300 and above devices are supported. "
+        "Please check the device version!",
+        interface_name);
     return MLUOP_STATUS_ARCH_MISMATCH;
   }
   // check desc
@@ -127,8 +128,8 @@ static mluOpStatus_t DynamicPointToVoxelBackwardParamCheck(
 
   // param check
   if (reduce_type != MLUOP_REDUCE_DMAX) {
-    LOG(ERROR) << interface_name
-               << " only supports max reduce in current version. ";
+    LOG_ERROR("{} only supports max reduce in current version. ",
+              interface_name);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -150,15 +151,12 @@ static mluOpStatus_t DynamicPointToVoxelBackwardParamCheck(
           idx_dtype_bytes >
       handle->nram_size) {
     // float + int
-    LOG(ERROR)
-        << interface_name
-        << " The feats dtype is float, point2voxel_map dtype is int. The feats "
-           "shape is ["
-        << N << ", " << C << "]"
-        << ", should meet constraint : "
-           "5*feats_desc->getDimIndex(0)+20*feats_desc->getDimIndex(1)+sizeof("
-           "int) <= "
-        << handle->nram_size;
+    LOG_ERROR(
+        "{} The feats dtype is float, point2voxel_map dtype is int. The "
+        "feats shape is [{}, {}], should meet constraint : "
+        "5*feats_desc->getDimIndex(0)+20*feats_desc->getDimIndex(1)+sizeof("
+        "int) <= {}",
+        interface_name, N, C, handle->nram_size);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -210,16 +208,17 @@ static void policyFunc(const mluOpHandle_t handle, cnrtDim3_t *k_dim,
       k_dim->x = core_num * 16;
       *k_type = cnrtFuncTypeUnion16;
     } else {
-      LOG(ERROR)
-          << "[mluOpDynamicPointToVoxelBackward]: failed to choose kernel "
-             "to launch";
+      LOG_ERROR(
+          "[mluOpDynamicPointToVoxelBackward]: failed to choose "
+          "kernel to launch");
       return;
     }
   }
   k_dim->y = 1;
   k_dim->z = 1;
-  VLOG(5) << "Launch Kernel MLUKernelDynamicPointToVoxelBackward in UNION"
-          << *k_type / 4 << " type";
+  LOG_DEBUG3(
+      "Launch Kernel MLUKernelDynamicPointToVoxelBackward in UNION{} type",
+      *k_type / 4);
 }
 
 mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelBackward(
@@ -246,7 +245,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelBackward(
     return param_check;
   }
   if (zero_element) {
-    VLOG(5) << interface_name << " Skip zero element tensor.";
+    LOG_DEBUG3("{} Skip zero element tensor.", interface_name);
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -275,9 +274,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelBackward(
   const auto grad_voxel_feats_element_num =
       mluOpGetTensorElementNum(grad_voxel_feats_desc);
   const auto grad_feats_element_num = mluOpGetTensorElementNum(grad_feats_desc);
-  VLOG(5) << interface_name << " N = " << N << ", C = " << C
-          << ", grad_voxel_feats_element_num=" << grad_voxel_feats_element_num
-          << ", grad_feats_element_num=" << grad_feats_element_num;
+  LOG_DEBUG3(
+      "{} N = {}, C = {}, grad_voxel_feats_element_num={}, "
+      "grad_feats_element_num={}",
+      interface_name, N, C, grad_voxel_feats_element_num,
+      grad_feats_element_num);
   // 1. init output
   uint64_t fill_0 = 0x0;
   {
@@ -367,9 +368,10 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetDynamicPointToVoxelBackwardWorkspaceSize(
       "[mluOpGetDynamicPointToVoxelBackwardWorkspaceSize]";
   PARAM_CHECK(interface_name, handle != NULL);
   if (handle->arch < MLUOP_MLU370) {
-    LOG(ERROR) << interface_name
-               << "Only mlu300 and above devices are supported. "
-               << "Please check the device version!";
+    LOG_ERROR(
+        "{}Only mlu300 and above devices are supported. "
+        "Please check the device version!",
+        interface_name);
     return MLUOP_STATUS_ARCH_MISMATCH;
   }
 

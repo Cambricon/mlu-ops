@@ -95,8 +95,10 @@ static mluOpStatus_t DynamicPointToVoxelForwardParamCheck(
   PARAM_CHECK(api, handle != NULL);
   // platform check
   if (handle->arch < MLUOP_MLU370) {
-    LOG(ERROR) << api << "Only mlu300 and above devices are supported. "
-               << "Please check the device version!";
+    LOG_ERROR(
+        "{}Only mlu300 and above devices are supported. "
+        "Please check the device version!",
+        api);
     return MLUOP_STATUS_ARCH_MISMATCH;
   }
   PARAM_CHECK(api, feats_desc != NULL);
@@ -150,8 +152,7 @@ static mluOpStatus_t DynamicPointToVoxelForwardParamCheck(
               voxel_num_desc->getDtype() == point2voxel_map_desc->getDtype());
 
   if (reduce_type != MLUOP_REDUCE_DMAX && reduce_type != MLUOP_REDUCE_DMEAN) {
-    LOG(ERROR) << api << "Only support max and mean. "
-               << "Please check reduce_type!";
+    LOG_ERROR("{}Only support max and mean. Please check reduce_type!", api);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -207,10 +208,10 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetDynamicPointToVoxelForwardWorkspaceSize(
   PARAM_CHECK(api, handle != NULL);
   // platform check
   if (handle->arch < MLUOP_MLU370) {
-    LOG(ERROR) << "[mluOpGetDynamicPointToVoxelForwardWorkspaceSize] Only "
-                  "mlu300 and above "
-                  "devices are supported. "
-               << "Please check the device version!";
+    LOG_ERROR(
+        "[mluOpGetDynamicPointToVoxelForwardWorkspaceSize] Only mlu300 "
+        "and above devices are supported. Please check the device "
+        "version!");
     return MLUOP_STATUS_ARCH_MISMATCH;
   }
 
@@ -264,13 +265,12 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelForward(
       &zero_element);
 
   if (ret != MLUOP_STATUS_SUCCESS) {
-    LOG(ERROR) << api
-               << " Error found during element verification, please check.";
+    LOG_ERROR("{} Error found during element verification, please check.", api);
     return ret;
   }
   // check zero element
   if (zero_element) {
-    VLOG(5) << "[mluOpDynamicPointToVoxelForward] Skip zero element tensor.";
+    LOG_DEBUG3("[mluOpDynamicPointToVoxelForward] Skip zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
   // generator
@@ -305,14 +305,14 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelForward(
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   policyFuncDynamicPointToVoxelForward(handle, &k_dim, &k_type, num_points);
-  VLOG(5) << api << " Launch [" << k_type << ", " << k_dim.x << ", " << k_dim.y
-          << ", " << k_dim.z << "].";
+  LOG_DEBUG3("{} Launch [{}, {}, {}, {}].", api, static_cast<int>(k_type),
+             k_dim.x, k_dim.y, k_dim.z);
   // 1. mask_fill coors
-  VLOG(5) << api << " launch KernelMaskFillCoorsForward start.";
+  LOG_DEBUG3("{} launch KernelMaskFillCoorsForward start.", api);
   CHECK_RETURN("[MaskFillCoorsForward]",
                KernelMaskFillCoorsForward(k_dim, k_type, handle->queue,
                                           num_points, coors));
-  VLOG(5) << api << " launch KernelMaskFillCoorsForward end.";
+  LOG_DEBUG3("{} launch KernelMaskFillCoorsForward end.", api);
 
   // 2. unique op
   {
@@ -334,14 +334,13 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelForward(
     int unique_coors_dims[] = {num_points, 3};
     int unique_counts_dims[] = {num_points};
     CALL_CNNL(cnnlSetTensorDescriptor(cnnl_output_desc, CNNL_LAYOUT_ARRAY,
-                                     CNNL_DTYPE_INT32, 2, unique_coors_dims));
+                                      CNNL_DTYPE_INT32, 2, unique_coors_dims));
     CALL_CNNL(cnnlSetTensorDescriptor(cnnl_counts_desc, CNNL_LAYOUT_ARRAY,
-                                     CNNL_DTYPE_INT32, 1, unique_counts_dims));
-    CALL_CNNL(cnnlUnique_v2(cnnl_handle, unique_desc, cnnl_input_desc, coors,
-                            unique_workspace, unique_workspace_size,
-                            (int *)voxel_num, cnnl_output_desc, unique_coors,
-                            cnnl_indices_desc, point2voxel_map,
-                            cnnl_counts_desc, unique_counts));
+                                      CNNL_DTYPE_INT32, 1, unique_counts_dims));
+    CALL_CNNL(cnnlUnique_v2(
+        cnnl_handle, unique_desc, cnnl_input_desc, coors, unique_workspace,
+        unique_workspace_size, (int *)voxel_num, cnnl_output_desc, unique_coors,
+        cnnl_indices_desc, point2voxel_map, cnnl_counts_desc, unique_counts));
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_input_desc);
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_indices_desc);
@@ -353,7 +352,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelForward(
 
   // 3. reduce
   // fill -inf or zero
-  VLOG(5) << "cnnlFill_v3 min value start.";
+  LOG_DEBUG3("cnnlFill_v3 min value start.");
   float inf_value = 0x0;
   if (reduce_type == MLUOP_REDUCE_DMAX) {
     inf_value = -INFINITY;
@@ -368,16 +367,16 @@ mluOpStatus_t MLUOP_WIN_API mluOpDynamicPointToVoxelForward(
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
     DESTROY_CNNL_HANDLE(cnnl_handle);
   }
-  VLOG(5) << "cnnlFill_v3 min value end.";
+  LOG_DEBUG3("cnnlFill_v3 min value end.");
 
-  VLOG(5) << api << " launch KernelDynamicPointToVoxelForward start.";
-  CHECK_RETURN("[mluOpDynamicPointToVoxelForward]",
-               KernelDynamicPointToVoxelForward(
-                   k_dim, k_type, handle->queue, reduce_type, feats, num_points,
-                   num_feats, unique_coors, unique_counts, voxel_coors,
-                   voxel_num, point2voxel_map, voxel_points_count,
-                   voxel_feats));
-  VLOG(5) << api << " launch KernelDynamicPointToVoxelForward end.";
+  LOG_DEBUG3("{} launch KernelDynamicPointToVoxelForward start.", api);
+  CHECK_RETURN(
+      "[mluOpDynamicPointToVoxelForward]",
+      KernelDynamicPointToVoxelForward(
+          k_dim, k_type, handle->queue, reduce_type, feats, num_points,
+          num_feats, unique_coors, unique_counts, voxel_coors, voxel_num,
+          point2voxel_map, voxel_points_count, voxel_feats));
+  LOG_DEBUG3("{} launch KernelDynamicPointToVoxelForward end.", api);
 
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;

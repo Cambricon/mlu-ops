@@ -124,7 +124,7 @@ mluOpStatus_t genPolicy(mluOpHandle_t handle,
   /*
    * policy function for carafe_forward.
    */
-  VLOG(5) << CARAFE_FORWARD_API << "===== Start generating policy. =====";
+  LOG_DEBUG3(CARAFE_FORWARD_API "===== Start generating policy. =====");
 
   int union_number = mluop::runtime::getClusterLimitCapability(handle);
   int core_dim = mluop::runtime::getCoreNumOfEachUnionCapability(handle);
@@ -235,22 +235,22 @@ mluOpStatus_t genPolicy(mluOpHandle_t handle,
   *job_num =
       input_dimN * (*grid_dimH) * (*grid_dimW) * (*grid_dimG) * (*grid_dimC);
 
-  VLOG(5) << CARAFE_FORWARD_API << "job_num = " << *job_num;
-  VLOG(5) << CARAFE_FORWARD_API
-          << "kernel_size,group_size,scale_factor = " << kernel_size << ","
-          << group_size << "," << scale_factor;
-  VLOG(5) << CARAFE_FORWARD_API << "input_dim(N,H,W,G,Cg) = " << input_dimN
-          << "," << input_dimH << "," << input_dimW << "," << group_size << ","
-          << channels_per_group;
-  VLOG(5) << CARAFE_FORWARD_API << "block_dim(H,W,G,Cg) = " << *block_dimH
-          << "," << *block_dimW << "," << *block_dimG << "," << *block_dimC;
-  VLOG(5) << CARAFE_FORWARD_API << "grid_dim(H,W,G,Cg) = " << *grid_dimH << ","
-          << *grid_dimW << "," << *grid_dimG << "," << *grid_dimC;
-  VLOG(5) << CARAFE_FORWARD_API << "dtype_size = " << dtype_size;
-  VLOG(5) << CARAFE_FORWARD_API
-          << "Maximum nram size (Nb. of dtype_size) = " << max_nram_size;
-  VLOG(5) << CARAFE_FORWARD_API
-          << "NRAM usage (Nb. of dtype_size) = " << nram_usage;
+  LOG_DEBUG3(CARAFE_FORWARD_API "job_num = {}", *job_num);
+  LOG_DEBUG3(CARAFE_FORWARD_API
+             "kernel_size,group_size,scale_factor = {},{},{}",
+             kernel_size, group_size, scale_factor);
+  LOG_DEBUG3(CARAFE_FORWARD_API "input_dim(N,H,W,G,Cg) = {},{},{},{},{}",
+             input_dimN, input_dimH, input_dimW, group_size,
+             channels_per_group);
+  LOG_DEBUG3(CARAFE_FORWARD_API "block_dim(H,W,G,Cg) = {},{},{},{}",
+             *block_dimH, *block_dimW, *block_dimG, *block_dimC);
+  LOG_DEBUG3(CARAFE_FORWARD_API "grid_dim(H,W,G,Cg) = {},{},{},{}", *grid_dimH,
+             *grid_dimW, *grid_dimG, *grid_dimC);
+  LOG_DEBUG3(CARAFE_FORWARD_API "dtype_size = {}", dtype_size);
+  LOG_DEBUG3(CARAFE_FORWARD_API "Maximum nram size (Nb. of dtype_size) = {}",
+             max_nram_size);
+  LOG_DEBUG3(CARAFE_FORWARD_API "NRAM usage (Nb. of dtype_size) = {}",
+             nram_usage);
 
   // determine task type and dims
   *k_type = cnrtFuncTypeBlock;
@@ -262,7 +262,7 @@ mluOpStatus_t genPolicy(mluOpHandle_t handle,
     k_dim->y = 1;
   }
 
-  VLOG(5) << CARAFE_FORWARD_API << "===== End of generating policy. =====";
+  LOG_DEBUG3(CARAFE_FORWARD_API "===== End of generating policy. =====");
 
   return MLUOP_STATUS_SUCCESS;
 }
@@ -273,12 +273,12 @@ mluOpStatus_t CarafeForwardParamCheck(
     const mluOpTensorDescriptor_t mask_desc, const void *mask,
     const mluOpTensorDescriptor_t output_desc, const void *output,
     bool *return_directly) {
-  VLOG(5) << CARAFE_FORWARD_API << "===== Start checking parameters. =====";
+  LOG_DEBUG3(CARAFE_FORWARD_API "===== Start checking parameters. =====");
   *return_directly = false;
   /*
    * descriptor param check
    */
-  VLOG(5) << CARAFE_FORWARD_API << "Check for null descriptor.";
+  LOG_DEBUG3(CARAFE_FORWARD_API "Check for null descriptor.");
   PARAM_CHECK(CARAFE_FORWARD_API, handle != NULL);
   PARAM_CHECK(CARAFE_FORWARD_API, carafe_desc != NULL);
   PARAM_CHECK(CARAFE_FORWARD_API, input_desc != NULL);
@@ -287,7 +287,7 @@ mluOpStatus_t CarafeForwardParamCheck(
   /*
    * Check CarafeDescriptor
    */
-  VLOG(5) << CARAFE_FORWARD_API << "Check carafe_descriptor.";
+  LOG_DEBUG3(CARAFE_FORWARD_API "Check carafe_descriptor.");
   PARAM_CHECK_V2(CARAFE_FORWARD_API, carafe_desc->dimNb == 4,
                  "dimNb should be 4, but the input value is "
                      << carafe_desc->dimNb << ".");
@@ -307,31 +307,31 @@ mluOpStatus_t CarafeForwardParamCheck(
           << carafe_desc->scale_factor << ".");
   // kernel_size <= 45
   if (carafe_desc->kernel_size > 45) {
-    LOG(ERROR) << CARAFE_FORWARD_API
-               << "kernel_size > 45 is not supported! "
-                  "The input is "
-               << carafe_desc->kernel_size << ".";
+    LOG_ERROR(CARAFE_FORWARD_API
+              "kernel_size > 45 is not supported! "
+              "The input is {}.",
+              carafe_desc->kernel_size);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
   // scale_factor <= 5
   if (carafe_desc->scale_factor > 5) {
-    LOG(ERROR) << CARAFE_FORWARD_API
-               << "scale_factor > 5 is not supported! "
-                  "The input is "
-               << carafe_desc->scale_factor << ".";
+    LOG_ERROR(CARAFE_FORWARD_API
+              "scale_factor > 5 is not supported! "
+              "The input is {}.",
+              carafe_desc->scale_factor);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
   /*
    * dim check
    */
-  VLOG(5) << CARAFE_FORWARD_API << "Check dimNb.";
+  LOG_DEBUG3(CARAFE_FORWARD_API "Check dimNb.");
   PARAM_CHECK_EQ(CARAFE_FORWARD_API, input_desc->getDim(), carafe_desc->dimNb);
   PARAM_CHECK_EQ(CARAFE_FORWARD_API, mask_desc->getDim(), carafe_desc->dimNb);
   PARAM_CHECK_EQ(CARAFE_FORWARD_API, output_desc->getDim(), carafe_desc->dimNb);
   /*
    * layout check
    */
-  VLOG(5) << CARAFE_FORWARD_API << "Check tensor layout.";
+  LOG_DEBUG3(CARAFE_FORWARD_API "Check tensor layout.");
   PARAM_CHECK_EQ(CARAFE_FORWARD_API, input_desc->getLayout(),
                  MLUOP_LAYOUT_NHWC);
   PARAM_CHECK_EQ(CARAFE_FORWARD_API, mask_desc->getLayout(), MLUOP_LAYOUT_NHWC);
@@ -340,7 +340,7 @@ mluOpStatus_t CarafeForwardParamCheck(
   /*
    * tensor contiguousness check
    */
-  VLOG(5) << CARAFE_FORWARD_API << "Check data contiguousness.";
+  LOG_DEBUG3(CARAFE_FORWARD_API "Check data contiguousness.");
   PARAM_CHECK(CARAFE_FORWARD_API, !mluop::ifNeedTensorStrideProcess(input_desc),
               "The input tensor is not contiguous!");
   PARAM_CHECK(CARAFE_FORWARD_API, !mluop::ifNeedTensorStrideProcess(mask_desc),
@@ -351,7 +351,7 @@ mluOpStatus_t CarafeForwardParamCheck(
   /*
    * off-chip data type check
    */
-  VLOG(5) << CARAFE_FORWARD_API << "Check off-chip data type.";
+  LOG_DEBUG3(CARAFE_FORWARD_API "Check off-chip data type.");
   PARAM_CHECK_V2(
       CARAFE_FORWARD_API,
       (input_desc->getDtype() == MLUOP_DTYPE_HALF) ||
@@ -374,7 +374,7 @@ mluOpStatus_t CarafeForwardParamCheck(
    *    output[N,\sigma*H,\sigma*W,C]
    */
   // check batch size: N
-  VLOG(5) << CARAFE_FORWARD_API << "Check batch size.";
+  LOG_DEBUG3(CARAFE_FORWARD_API "Check batch size.");
   int input_dimN = mluOpGetTensordimN(input_desc);
   int mask_dimN = mluOpGetTensordimN(mask_desc);
   int output_dimN = mluOpGetTensordimN(output_desc);
@@ -385,7 +385,7 @@ mluOpStatus_t CarafeForwardParamCheck(
       "but the values are: "
           << input_dimN << "," << mask_dimN << "," << output_dimN << ".");
   // check H, W
-  VLOG(5) << CARAFE_FORWARD_API << "Check dims H,W.";
+  LOG_DEBUG3(CARAFE_FORWARD_API "Check dims H,W.");
   int input_dimH = mluOpGetTensordimH(input_desc);
   int input_dimW = mluOpGetTensordimW(input_desc);
   int mask_dimH = mluOpGetTensordimH(mask_desc);
@@ -413,7 +413,7 @@ mluOpStatus_t CarafeForwardParamCheck(
   /*
    * channel check
    */
-  VLOG(5) << CARAFE_FORWARD_API << "Check channels.";
+  LOG_DEBUG3(CARAFE_FORWARD_API "Check channels.");
   int input_dimC = mluOpGetTensordimC(input_desc);
   int mask_dimC = mluOpGetTensordimC(mask_desc);
   int output_dimC = mluOpGetTensordimC(output_desc);
@@ -439,26 +439,26 @@ mluOpStatus_t CarafeForwardParamCheck(
   /*
    * Check 0 element
    */
-  VLOG(5) << CARAFE_FORWARD_API << "Check for empty tensors.";
+  LOG_DEBUG3(CARAFE_FORWARD_API "Check for empty tensors.");
   size_t input_num = mluOpGetTensorElementNum(input_desc);
   size_t mask_num = mluOpGetTensorElementNum(mask_desc);
   size_t output_num = mluOpGetTensorElementNum(output_desc);
   if (input_num == 0 || mask_num == 0 || output_num == 0) {
     *return_directly = true;
-    VLOG(5) << CARAFE_FORWARD_API << "empty tensor detected.";
+    LOG_DEBUG3(CARAFE_FORWARD_API "empty tensor detected.");
     return MLUOP_STATUS_SUCCESS;
   }
   /*
    * null pointer check
    */
-  VLOG(5) << CARAFE_FORWARD_API << "Check null data pointer.";
+  LOG_DEBUG3(CARAFE_FORWARD_API "Check null data pointer.");
   PARAM_CHECK(CARAFE_FORWARD_API, input != NULL);
   PARAM_CHECK(CARAFE_FORWARD_API, mask != NULL);
   PARAM_CHECK(CARAFE_FORWARD_API, output != NULL);
   /*
    * Sanity check finished
    */
-  VLOG(5) << CARAFE_FORWARD_API << "===== End of checking parameters. =====";
+  LOG_DEBUG3(CARAFE_FORWARD_API "===== End of checking parameters. =====");
   return MLUOP_STATUS_SUCCESS;
 }
 
@@ -470,7 +470,7 @@ mluOpStatus_t CarafeBackwardParamCheck(
     const mluOpTensorDescriptor_t grad_input_desc, void *grad_input,
     const mluOpTensorDescriptor_t grad_mask_desc, void *grad_mask,
     bool *return_directly) {
-  VLOG(5) << "CarafeBackwardParamCheck start";
+  LOG_DEBUG3("CarafeBackwardParamCheck start");
   *return_directly = false;
   /*
    * descriptor param check
@@ -482,7 +482,7 @@ mluOpStatus_t CarafeBackwardParamCheck(
   PARAM_CHECK(CARAFE_BACKWARD_API, grad_output_desc != NULL);
   PARAM_CHECK(CARAFE_BACKWARD_API, grad_input_desc != NULL);
   PARAM_CHECK(CARAFE_BACKWARD_API, grad_mask_desc != NULL);
-  VLOG(5) << CARAFE_BACKWARD_API << "descriptor check end";
+  LOG_DEBUG3(CARAFE_BACKWARD_API "descriptor check end");
 
   /*
    * dim check
@@ -495,7 +495,7 @@ mluOpStatus_t CarafeBackwardParamCheck(
                  carafe_desc->dimNb);
   PARAM_CHECK_EQ(CARAFE_BACKWARD_API, grad_mask_desc->getDim(),
                  carafe_desc->dimNb);
-  VLOG(5) << CARAFE_BACKWARD_API << "dim check end.";
+  LOG_DEBUG3(CARAFE_BACKWARD_API "dim check end.");
 
   /*
    * layout check
@@ -512,7 +512,7 @@ mluOpStatus_t CarafeBackwardParamCheck(
     PARAM_CHECK_EQ(CARAFE_BACKWARD_API, grad_mask_desc->getLayout(),
                    MLUOP_LAYOUT_NHWC);
   }
-  VLOG(5) << CARAFE_BACKWARD_API << "layout check end.";
+  LOG_DEBUG3(CARAFE_BACKWARD_API "layout check end.");
 
   /*
    * shape param check
@@ -528,15 +528,17 @@ mluOpStatus_t CarafeBackwardParamCheck(
   n_check_invalid = n_check_invalid || (input_n != grad_mask_n);
   n_check_invalid = n_check_invalid || (input_n != grad_output_n);
   if (n_check_invalid) {
-    LOG(ERROR) << CARAFE_BACKWARD_API << "batch size mismatch. "
-               << "The input batch is: " << input_n
-               << ", the mask batch is: " << mask_n
-               << ", the grad input batch is: " << grad_input_n
-               << ", the grad mask batch is: " << grad_mask_n
-               << ", the grad output batch is: " << grad_output_n;
+    LOG_ERROR(CARAFE_BACKWARD_API
+              "batch size mismatch. "
+              "The input batch is: {}, "
+              "the mask batch is: {}, "
+              "the grad input batch is: {}, "
+              "the grad mask batch is: {}, "
+              "the grad output batch is: {}",
+              input_n, mask_n, grad_input_n, grad_mask_n, grad_output_n);
     return MLUOP_STATUS_BAD_PARAM;
   }
-  VLOG(5) << CARAFE_BACKWARD_API << "batch check end.";
+  LOG_DEBUG3(CARAFE_BACKWARD_API "batch check end.");
 
   /*
    * 2. hw check
@@ -547,12 +549,11 @@ mluOpStatus_t CarafeBackwardParamCheck(
   int grad_input_w = mluOpGetTensordimW(input_desc);
 
   if (input_h != grad_input_h || input_w != grad_input_w) {
-    LOG(ERROR) << CARAFE_BACKWARD_API
-               << "The hw shapes of input and grad input mismatch. "
-               << "The shape of input is (" << input_h << ", " << input_w
-               << "), "
-               << "the shape of grad input is (" << grad_input_h << ", "
-               << grad_input_w << ").";
+    LOG_ERROR(CARAFE_BACKWARD_API
+              "The hw shapes of input and grad input mismatch. "
+              "The shape of input is ({}, {}), "
+              "the shape of grad input is ({}, {}).",
+              input_h, input_w, grad_input_h, grad_input_w);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -562,11 +563,11 @@ mluOpStatus_t CarafeBackwardParamCheck(
   int grad_mask_w = mluOpGetTensordimW(grad_mask_desc);
 
   if (mask_h != grad_mask_h || mask_w != grad_mask_w) {
-    LOG(ERROR) << CARAFE_BACKWARD_API
-               << "The hw shapes of mask and grad mask mismatch. "
-               << "The shape of mask is (" << mask_h << ", " << mask_w << "), "
-               << "the shape of grad mask is (" << grad_mask_h << ", "
-               << grad_mask_w << ").";
+    LOG_ERROR(CARAFE_BACKWARD_API
+              "The hw shapes of mask and grad mask mismatch. "
+              "The shape of mask is ({}, {}), "
+              "the shape of grad mask is ({}, {}).",
+              mask_h, mask_w, grad_mask_h, grad_mask_w);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -581,27 +582,27 @@ mluOpStatus_t CarafeBackwardParamCheck(
   howo_invalid = howo_invalid || (grad_output_w != mask_w);
 
   if (howo_invalid) {
-    LOG(ERROR) << CARAFE_BACKWARD_API
-               << "The hw shapes of grad output, mask, grad mask mismatch. "
-               << "The shape of grad output is (" << grad_output_h << ", "
-               << grad_output_w << "), "
-               << "the shape of mask is (" << mask_h << ", " << mask_w << "), "
-               << "the shape of grad offset is (" << grad_mask_h << ", "
-               << grad_mask_w << "), ";
+    LOG_ERROR(CARAFE_BACKWARD_API
+              "The hw shapes of grad output, mask, grad mask mismatch. "
+              "The shape of grad output is ({}, {}), "
+              "the shape of mask is ({}, {}), "
+              "the shape of grad offset is ({}, {}), ",
+              grad_output_h, grad_output_w, mask_h, mask_w, grad_mask_h,
+              grad_mask_w);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
   if (grad_output_h != derived_ho || grad_output_w != derived_wo) {
-    LOG(ERROR)
-        << CARAFE_BACKWARD_API
-        << "The hw shape of output mismatch. The desired output hw shape is"
-        << "(" << derived_ho << ", " << derived_wo
-        << "), whereas the output shape is "
-        << "(" << grad_output_h << ", " << grad_output_w << "). "
-        << "the hw shape of input is (" << input_h << ", " << input_w << ").";
+    LOG_ERROR(CARAFE_BACKWARD_API
+              "The hw shape of output mismatch. "
+              "The desired output hw shape is({}, {}), "
+              "whereas the output shape is ({}, {}). "
+              "the hw shape of input is ({}, {}).",
+              derived_ho, derived_wo, grad_output_h, grad_output_w, input_h,
+              input_w);
     return MLUOP_STATUS_BAD_PARAM;
   }
-  VLOG(5) << CARAFE_BACKWARD_API << "hw check end.";
+  LOG_DEBUG3(CARAFE_BACKWARD_API "hw check end.");
 
   /*
    * channel check
@@ -611,19 +612,19 @@ mluOpStatus_t CarafeBackwardParamCheck(
   int grad_output_co = mluOpGetTensordimC(grad_output_desc);
 
   if (input_ci % carafe_desc->group_size != 0) {
-    LOG(ERROR) << CARAFE_BACKWARD_API
-               << "input channel should be divisible by group_size, "
-               << "now input channel is:" << input_ci
-               << ", group size is:" << carafe_desc->group_size << ".";
+    LOG_ERROR(CARAFE_BACKWARD_API
+              "input channel should be divisible by group_size, "
+              "now input channel is:{}, group size is:{}.",
+              input_ci, carafe_desc->group_size);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
   if (input_ci != grad_input_ci || input_ci != grad_output_co) {
-    LOG(ERROR) << CARAFE_BACKWARD_API
-               << "input channel, grad input channel and grad_output channel "
-               << "mismatch. The input channel is " << input_ci
-               << ", the grad input channel is " << grad_input_ci
-               << ", and grad output channel is " << grad_output_co << ".";
+    LOG_ERROR(CARAFE_BACKWARD_API
+              "input channel, grad input channel and grad_output channel "
+              "mismatch. The input channel is {}, "
+              "the grad input channel is {}, and grad output channel is {}.",
+              input_ci, grad_input_ci, grad_output_co);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -632,14 +633,14 @@ mluOpStatus_t CarafeBackwardParamCheck(
   int derived_mask_ci = carafe_desc->kernel_size * carafe_desc->kernel_size *
                         carafe_desc->group_size;
   if (mask_ci != derived_mask_ci || grad_mask_ci != derived_mask_ci) {
-    LOG(ERROR) << CARAFE_BACKWARD_API
-               << "mask channel, grad mask channel and derived mask channel "
-               << "mismatch. The mask channel is " << mask_ci
-               << ", the grad mask channel is " << grad_mask_ci
-               << ", and derived mask channel is " << derived_mask_ci << ".";
+    LOG_ERROR(CARAFE_BACKWARD_API
+              "mask channel, grad mask channel and derived mask channel "
+              "mismatch. The mask channel is {}, "
+              "the grad mask channel is {}, and derived mask channel is {}.",
+              mask_ci, grad_mask_ci, derived_mask_ci);
     return MLUOP_STATUS_BAD_PARAM;
   }
-  VLOG(5) << CARAFE_BACKWARD_API << "channel check end.";
+  LOG_DEBUG3(CARAFE_BACKWARD_API "channel check end.");
 
   /*
    * data type, offchip data type check
@@ -649,8 +650,8 @@ mluOpStatus_t CarafeBackwardParamCheck(
       dtype_is_invalid || (input_desc->getDtype() != MLUOP_DTYPE_HALF &&
                            input_desc->getDtype() != MLUOP_DTYPE_FLOAT);
   if (dtype_is_invalid) {
-    LOG(ERROR) << CARAFE_BACKWARD_API
-               << "the data type of input only support half and float";
+    LOG_ERROR(CARAFE_BACKWARD_API
+              "the data type of input only support half and float");
     return MLUOP_STATUS_BAD_PARAM;
   }
   dtype_is_invalid =
@@ -663,50 +664,47 @@ mluOpStatus_t CarafeBackwardParamCheck(
                      (input_desc->getDtype() != grad_mask_desc->getDtype());
 
   if (dtype_is_invalid) {
-    LOG(ERROR) << CARAFE_BACKWARD_API
-               << "the data type of input, mask, grad_output, "
-                  "grad_input, grad_mask should be the same. "
-               << "The data type of input is: "
-               << mluOpGetNameOfDataType(input_desc->getDtype()) << ", "
-               << "The data type of mask is: "
-               << mluOpGetNameOfDataType(mask_desc->getDtype()) << ", "
-               << "The data type of grad output is: "
-               << mluOpGetNameOfDataType(grad_output_desc->getDtype()) << ", "
-               << "The data type of grad input is: "
-               << mluOpGetNameOfDataType(grad_input_desc->getDtype()) << ", "
-               << "The data type of grad mask is: "
-               << mluOpGetNameOfDataType(grad_mask_desc->getDtype()) << ".";
+    LOG_ERROR(CARAFE_BACKWARD_API
+              "the data type of input, mask, grad_output, "
+              "grad_input, grad_mask should be the same. "
+              "The data type of input is: {}, "
+              "The data type of mask is: {}, "
+              "The data type of grad output is: {}, "
+              "The data type of grad input is: {}, "
+              "The data type of grad mask is: {}.",
+              mluOpGetNameOfDataType(input_desc->getDtype()),
+              mluOpGetNameOfDataType(mask_desc->getDtype()),
+              mluOpGetNameOfDataType(grad_output_desc->getDtype()),
+              mluOpGetNameOfDataType(grad_input_desc->getDtype()),
+              mluOpGetNameOfDataType(grad_mask_desc->getDtype()));
     return MLUOP_STATUS_BAD_PARAM;
   }
-  VLOG(5) << CARAFE_BACKWARD_API << "offchip data type check end.";
+  LOG_DEBUG3(CARAFE_BACKWARD_API "offchip data type check end.");
 
   /*
    * tensor contiguous check
    */
   if (mluop::ifNeedTensorStrideProcess(input_desc)) {
-    LOG(ERROR) << CARAFE_BACKWARD_API << "The input tensor is not contiguous.";
+    LOG_ERROR(CARAFE_BACKWARD_API "The input tensor is not contiguous.");
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
   if (mluop::ifNeedTensorStrideProcess(mask_desc)) {
-    LOG(ERROR) << CARAFE_BACKWARD_API << "The mask tensor is not contiguous.";
+    LOG_ERROR(CARAFE_BACKWARD_API "The mask tensor is not contiguous.");
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
   if (mluop::ifNeedTensorStrideProcess(grad_output_desc)) {
-    LOG(ERROR) << CARAFE_BACKWARD_API
-               << "The grad output tensor is not contiguous.";
+    LOG_ERROR(CARAFE_BACKWARD_API "The grad output tensor is not contiguous.");
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
   if (mluop::ifNeedTensorStrideProcess(grad_input_desc)) {
-    LOG(ERROR) << CARAFE_BACKWARD_API
-               << "The grad input tensor is not contiguous.";
+    LOG_ERROR(CARAFE_BACKWARD_API "The grad input tensor is not contiguous.");
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
   if (mluop::ifNeedTensorStrideProcess(grad_mask_desc)) {
-    LOG(ERROR) << CARAFE_BACKWARD_API
-               << "The grad mask tensor is not contiguous.";
+    LOG_ERROR(CARAFE_BACKWARD_API "The grad mask tensor is not contiguous.");
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
-  VLOG(5) << CARAFE_BACKWARD_API << "contiguous check end.";
+  LOG_DEBUG3(CARAFE_BACKWARD_API "contiguous check end.");
   /*
    * 0 element param check
    */
@@ -717,12 +715,12 @@ mluOpStatus_t CarafeBackwardParamCheck(
   size_t grad_mask_num = mluOpGetTensorElementNum(grad_mask_desc);
   if (input_num == 0 || mask_num == 0 || output_num == 0 ||
       grad_input_num == 0 || grad_mask_num == 0) {
-    VLOG(5) << CARAFE_BACKWARD_API
-            << "zero element tensor encountered, return directly.";
+    LOG_DEBUG3(CARAFE_BACKWARD_API
+               "zero element tensor encountered, return directly.");
     *return_directly = true;
     return MLUOP_STATUS_SUCCESS;
   }
-  VLOG(5) << CARAFE_BACKWARD_API << "0 element check end.";
+  LOG_DEBUG3(CARAFE_BACKWARD_API "0 element check end.");
 
   /*
    * null pointer check
@@ -732,20 +730,20 @@ mluOpStatus_t CarafeBackwardParamCheck(
   PARAM_CHECK(CARAFE_BACKWARD_API, grad_output != NULL);
   PARAM_CHECK(CARAFE_BACKWARD_API, grad_input != NULL);
   PARAM_CHECK(CARAFE_BACKWARD_API, grad_mask != NULL);
-  VLOG(5) << CARAFE_BACKWARD_API << "null pointer check end.";
+  LOG_DEBUG3(CARAFE_BACKWARD_API "null pointer check end.");
 
   /*
    * k_up and scale check
    */
   if (carafe_desc->kernel_size > 137) {
-    LOG(ERROR) << CARAFE_BACKWARD_API
-               << "the kernel_size should less than or equal to 137, "
-               << "but the kernel_size is: " << carafe_desc->kernel_size
-               << ", ";
+    LOG_ERROR(CARAFE_BACKWARD_API
+              "the kernel_size should less than or equal to 137, "
+              "but the kernel_size is: {}, ",
+              carafe_desc->kernel_size);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
 
-  VLOG(5) << "CarafeBackwardParamCheck end";
+  LOG_DEBUG3("CarafeBackwardParamCheck end");
   return MLUOP_STATUS_SUCCESS;
 }
 
@@ -764,7 +762,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpCarafeForward(
       "Error occured in checking parameters");
 
   if (return_directly) {
-    VLOG(5) << CARAFE_FORWARD_API << "return directly!";
+    LOG_DEBUG3(CARAFE_FORWARD_API "return directly!");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -820,8 +818,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpCarafeForward(
   int group_size = carafe_desc->group_size;
   int scale_factor = carafe_desc->scale_factor;
 
-  VLOG(5) << "Launch Kernel KernelCarafeForward<<<k_type=" << k_type
-          << ", k_dim=" << k_dim.x << "," << k_dim.y << "," << k_dim.z << ">>>";
+  LOG_DEBUG3("Launch Kernel KernelCarafeForward<<<k_type={}, k_dim={},{},{}>>>",
+             static_cast<int>(k_type), k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN(
       "[mluOpCarafeForward]",
       KernelCarafeForward(
@@ -903,8 +901,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpCarafeBackward(
   cnrtDim3_t k_dim = {task_dim_x, task_dim_y, 1};
   cnrtFunctionType_t k_type = cnrtFuncTypeBlock;
 
-  VLOG(5) << "Launch KernelCarafeBackward<<<k_type=" << k_type << ", "
-          << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << ">>>";
+  LOG_DEBUG3("Launch KernelCarafeBackward<<<k_type={}, {}, {}, {}>>>",
+             static_cast<int>(k_type), k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN("[mluOpCarafeBackward]",
                (KernelCarafeBackward(
                    k_dim, k_type, handle->queue, input_desc->getDtype(),

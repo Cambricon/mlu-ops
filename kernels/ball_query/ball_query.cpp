@@ -47,9 +47,9 @@ void policyFuncBallQuery(const mluOpHandle_t &handle,
                          const mluOpTensorDescriptor_t &desc, cnrtDim3_t *k_dim,
                          cnrtFunctionType_t *k_type) {
   size_t cluster_num = mluop::runtime::getClusterLimitCapability(handle);
-  VLOG(5) << "In current device, cluster_num:" << cluster_num;
+  LOG_DEBUG3("In current device, cluster_num: {}", cluster_num);
   size_t core_in_cluster = handle->core_num_per_cluster;
-  VLOG(5) << "In current device, core_in_cluster:" << core_in_cluster;
+  LOG_DEBUG3("In current device, core_in_cluster: {}", core_in_cluster);
 
   size_t total_data_num = desc->getTotalElementNum();
 
@@ -70,7 +70,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpBallQuery(
     const void *new_xyz, const mluOpTensorDescriptor_t xyz_desc,
     const void *xyz, const float min_radius, const float max_radius,
     const int nsample, const mluOpTensorDescriptor_t idx_desc, void *idx) {
-  VLOG(5) << "go into mluOpBallQuery.";
+  LOG_DEBUG3("go into mluOpBallQuery.");
   mluOpDataType_t support_type[2] = {MLUOP_DTYPE_HALF, MLUOP_DTYPE_FLOAT};
   // check inputs params
   PARAM_CHECK("[mluOpBallQuery]", min_radius >= 0);
@@ -113,18 +113,20 @@ mluOpStatus_t MLUOP_WIN_API mluOpBallQuery(
 
   // check dtype
   if (!isSupportType(new_xyz_desc->getDtype(), support_type, 2)) {
-    LOG(ERROR) << "[mluOpBallQuery]:Only half and float are supported in input "
-                  "new_xyz tensor, but the data type of tensor is "
-               << mluOpGetNameOfDataType(new_xyz_desc->getDtype()) << ".";
+    LOG_ERROR(
+        "[mluOpBallQuery]:Only half and float are supported in input "
+        "new_xyz tensor, but the data type of tensor is {}.",
+        mluOpGetNameOfDataType(new_xyz_desc->getDtype()));
     return MLUOP_STATUS_BAD_PARAM;
   }
   PARAM_CHECK_EQ("[mluOpBallQuery]", new_xyz_desc->getDtype(),
                  xyz_desc->getDtype());
 
   if (idx_desc->getDtype() != MLUOP_DTYPE_INT32) {
-    LOG(ERROR) << "[mluOpBallQuery]:Only int32 is supportedin output idx, but "
-                  "data type of tensor is "
-               << mluOpGetNameOfDataType(idx_desc->getDtype()) << ".";
+    LOG_ERROR(
+        "[mluOpBallQuery]:Only int32 is supportedin output idx, but "
+        "data type of tensor is {}.",
+        mluOpGetNameOfDataType(idx_desc->getDtype()));
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -142,26 +144,27 @@ mluOpStatus_t MLUOP_WIN_API mluOpBallQuery(
 
   if ((mluOpGetTensorElementNum(new_xyz_desc) >= LARGE_TENSOR_NUM) ||
       (mluOpGetTensorElementNum(idx_desc) >= LARGE_TENSOR_NUM)) {
-    LOG(ERROR) << "ball_query Overflow max tensor num."
-               << " Currently, MLU-OPS supports tensor num smaller than 2^31.";
+    LOG_ERROR(
+        "ball_query Overflow max tensor num. Currently, MLU-OPS "
+        "supports tensor num smaller than 2^31.");
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
   if (mluOpGetTensorElementNum(xyz_desc) >= max_input_num) {
-    LOG(ERROR)
-        << "ball_query's xyz_tensor element number is bigger max tensor num."
-        << " Currently, xyz_tensor supports tensor num smaller than "
-        << max_input_num << ".";
+    LOG_ERROR(
+        "ball_query's xyz_tensor element number is bigger max tensor num. "
+        "Currently, xyz_tensor supports tensor num smaller than {}.",
+        max_input_num);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
 
   // check 0 element
   // for new_xyz, zero elements are not supported
   if (mluOpGetTensorElementNum(new_xyz_desc) == 0) {
-    VLOG(5) << "[mluOpBallQuery] new_xyz tensor is a zero element tensor. The "
-               "shape of new_xyz tensor is ["
-            << new_xyz_desc->getDimIndex(0) << ", "
-            << new_xyz_desc->getDimIndex(1) << ", "
-            << new_xyz_desc->getDimIndex(2) << "].";
+    LOG_DEBUG3(
+        "[mluOpBallQuery] new_xyz tensor is a zero element tensor. The shape "
+        "of new_xyz tensor is [{}, {}, {}].",
+        new_xyz_desc->getDimIndex(0), new_xyz_desc->getDimIndex(1),
+        new_xyz_desc->getDimIndex(2));
     return MLUOP_STATUS_BAD_PARAM;
   }
   // the shape of xyz is [b, n, 3]. currently only n equal to 0 is supported
@@ -200,8 +203,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpBallQuery(
   uint32_t m = new_xyz_desc->getDimIndex(1);
   uint32_t n = xyz_desc->getDimIndex(1);
   mluOpDataType_t d_type = new_xyz_desc->getDtype();
-  VLOG(5) << "[mluOpBallQuery] launch kernel KernelBallQuery[" << k_dim.x
-          << ", " << k_dim.y << ", " << k_dim.z << "]";
+  LOG_DEBUG3("[mluOpBallQuery] launch kernel KernelBallQuery[{}, {}, {}]",
+             k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN(
       "[mluOpBallQuery]",
       KernelBallQuery(k_dim, k_type, handle->queue, d_type, b, n, m, min_radius,

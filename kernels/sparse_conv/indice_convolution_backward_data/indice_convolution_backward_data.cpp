@@ -47,7 +47,7 @@ static mluOpStatus_t foolCheckNoPtr(
 
   // check platform
   if (handle->arch < 372) {
-    LOG(ERROR) << api << " Only support hardware over MLU300 .";
+    LOG_ERROR("{} Only support hardware over MLU300 .", api);
     return MLUOP_STATUS_ARCH_MISMATCH;
   }
 
@@ -60,9 +60,10 @@ static mluOpStatus_t foolCheckNoPtr(
   // check shape
   PARAM_CHECK(api, indice_pairs_desc->getDimIndex(1) == 2);
   if (indice_pairs_desc->getDimIndex(2) > INDICE_IN_LARGE_TENSOR_NUM) {
-    LOG(ERROR) << api << " Check failed: "
-               << "indice_pairs_desc->getDimIndex(2) cannot be greater than "
-               << INDICE_IN_LARGE_TENSOR_NUM << ".";
+    LOG_ERROR(
+        "{} Check failed: indice_pairs_desc->getDimIndex(2) cannot be "
+        "greater than {}.",
+        api, INDICE_IN_LARGE_TENSOR_NUM);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
 
@@ -83,9 +84,10 @@ static mluOpStatus_t foolCheckNoPtr(
                       filters_desc->getLayout() == MLUOP_LAYOUT_NDHWC ||
                       filters_desc->getLayout() == MLUOP_LAYOUT_ARRAY;
   if (!layout_check) {
-    LOG(ERROR) << api
-               << " The filters tensor only supports "
-                  "NHWC/NCHW/HWCN/NCDHW/NDHWC/ARRAY layout.";
+    LOG_ERROR(
+        "{} The filters tensor only supports "
+        "NHWC/NCHW/HWCN/NCDHW/NDHWC/ARRAY layout.",
+        api);
     return MLUOP_STATUS_BAD_PARAM;
   }
   // check stride
@@ -127,75 +129,82 @@ static mluOpStatus_t foolCheckNoPtr(
     PARAM_CHECK(api, indice_num[kk] >= 0);
   }
   if (inverse == 1) {
-    LOG(ERROR) << api << " Not support inverse == 1 yet.";
+    LOG_ERROR("{} Not support inverse == 1 yet.", api);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
 
   // check algorithm, relationship between params
   if (K != indice_pairs_desc->getDimIndex(0)) {
-    LOG(ERROR) << api
-               << " The dims[0] of indice_pairs should be equal to the "
-                  "multiple of kd, kh and kw.";
+    LOG_ERROR(
+        "{} The dims[0] of indice_pairs should be equal to the "
+        "multiple of kd, kh and kw.",
+        api);
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (output_grad_desc->getDimIndex(1) != dyc) {
-    LOG(ERROR) << api
-               << " The dims[1] of output_grad should be equal to dyc of "
-                  "filters tensor.";
+    LOG_ERROR(
+        "{} The dims[1] of output_grad should be equal to dyc of "
+        "filters tensor.",
+        api);
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (input_grad_desc->getDimIndex(1) != dxc) {
-    LOG(ERROR) << api
-               << " The dims[1] of input_grad should be equal to dxc of "
-                  "filters tensor.";
+    LOG_ERROR(
+        "{} The dims[1] of input_grad should be equal to dxc of "
+        "filters tensor.",
+        api);
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (input_grad_desc->getDimIndex(0) != indice_pairs_desc->getDimIndex(2)) {
-    LOG(ERROR) << api
-               << " The dims[0] of input_grad should be equal to the dims[2] "
-                  "of indice_pairs.";
+    LOG_ERROR(
+        "{} The dims[0] of input_grad should be equal to the dims[2] "
+        "of indice_pairs.",
+        api);
     return MLUOP_STATUS_BAD_PARAM;
   }
   int max_indice_num = getMaxNumInArray(indice_num, K);
 
   if (indice_pairs_desc->getDimIndex(2) < max_indice_num) {
-    VLOG(5) << "indice_pairs_desc->getDimIndex(2) "
-            << indice_pairs_desc->getDimIndex(2) << " max_indice_num "
-            << max_indice_num;
-    LOG(ERROR) << api
-               << " The data in indice_num array should be smaller or equal to"
-               << " the dims[2] of indice_pairs.";
+    LOG_DEBUG3("indice_pairs_desc->getDimIndex(2) {} max_indice_num {}",
+               indice_pairs_desc->getDimIndex(2), max_indice_num);
+    LOG_ERROR(
+        "{} The data in indice_num array should be smaller or equal to"
+        " the dims[2] of indice_pairs.",
+        api);
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (sub_m == 1) {
     if (input_grad_desc->getDimIndex(0) != output_grad_desc->getDimIndex(0)) {
-      LOG(ERROR) << api
-                 << " The dims[0] of input_grad should be equal to the dims[0]"
-                 << " of output_grad when sub_m is 1.";
+      LOG_ERROR(
+          "{} The dims[0] of input_grad should be equal to the dims[0]"
+          " of output_grad when sub_m is 1.",
+          api);
       return MLUOP_STATUS_BAD_PARAM;
     }
 
     if (indice_num[K / 2] < max_indice_num) {
-      LOG(ERROR) << api
-                 << " The middle number of the indice_num array should be the "
-                 << "maximum of the array when sub_m is 1. Now the maximum is "
-                 << max_indice_num << " while the middle number of the array "
-                 << "is " << indice_num[K / 2] << ".";
+      LOG_ERROR(
+          "{} The middle number of the indice_num array should be the "
+          "maximum of the array when sub_m is 1. Now the maximum is {} "
+          "while the middle number of the array is {}.",
+          api, max_indice_num, indice_num[K / 2]);
       return MLUOP_STATUS_BAD_PARAM;
     }
   }
 
   if (output_grad_desc->getDimIndex(0) < max_indice_num) {
-    LOG(ERROR)
-        << api
-        << " The dims[0] of output_grad should be larger than or equal to the"
-        << " maximum number of indice_num.";
+    LOG_ERROR(
+        "{} The dims[0] of output_grad should be larger than or equal "
+        "to the maximum number of indice_num.",
+        api);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
   if (sub_m == 1 && K % 2 == 0) {
-    LOG(ERROR) << api << " When sub_m value is 1, the filters dims (Kd, Kh & "
-               << "Kw) should be odd numbers.";
+    LOG_ERROR(
+        "{} When sub_m value is 1, the filters dims (Kd, Kh & Kw) "
+        "should be odd numbers.",
+        api);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -218,22 +227,22 @@ static mluOpStatus_t foolCheckNoPtr(
 
   // check zero element
   if (input_grad_count == 0) {
-    LOG(INFO) << "input_grad is a zero-element tensor.";
+    LOG_INFO("input_grad is a zero-element tensor.");
     *is_zero = true;
     return MLUOP_STATUS_SUCCESS;
   }
   if (output_grad_count == 0) {
-    LOG(INFO) << "output_grad is a zero-element tensor.";
+    LOG_INFO("output_grad is a zero-element tensor.");
     *is_zero = true;
     return MLUOP_STATUS_SUCCESS;
   }
   if (filter_count == 0) {
-    LOG(INFO) << "filters is a zero-element tensor.";
+    LOG_INFO("filters is a zero-element tensor.");
     *is_zero = true;
     return MLUOP_STATUS_SUCCESS;
   }
   if (indice_pairs_count == 0) {
-    LOG(INFO) << "indice_pairs is a zero-element tensor.";
+    LOG_INFO("indice_pairs is a zero-element tensor.");
     *is_zero = true;
     return MLUOP_STATUS_SUCCESS;
   }
@@ -364,8 +373,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetIndiceConvolutionBackwardDataWorkspaceSize(
   const char *api_name = "[mluOpGetIndiceConvolutionBackwardDataWorkspaceSize]";
   bool is_zero_element = false;
   if (workspace_size == NULL) {
-    LOG(ERROR) << api_name
-               << " The pointer workspace_size should not be nullptr.";
+    LOG_ERROR("{} The pointer workspace_size should not be nullptr.", api_name);
     return MLUOP_STATUS_BAD_PARAM;
   }
   mluOpStatus_t ret =
@@ -550,18 +558,19 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetIndiceConvolutionBackwardDataWorkspaceSize(
                output_grad_condence_size + input_grad_condence_size +
                matmul_workspace_size + input_grad_tmp_workspace_size +
                input_grad_tmp2_workspace_size + addn_workspace_size);
-  VLOG(5) << "[mluOpIndiceConvolutionBackwardData] filter_transpose_size="
-          << filter_transpose_size
-          << ", transpose_workspace_size=" << transpose_workspace_size
-          << ", output_grad_condence_size=" << output_grad_condence_size
-          << ", input_grad_condence_size=" << input_grad_condence_size
-          << ", matmul_workspace_size=" << matmul_workspace_size
-          << ", input_grad_tmp_workspace_size=" << input_grad_tmp_workspace_size
-          << ", input_grad_tmp2_workspace_size="
-          << input_grad_tmp2_workspace_size
-          << ", addn_workspace_size=" << addn_workspace_size;
-  VLOG(5) << "[mluOpIndiceConvolutionBackwardData] workspace workspace_size: "
-          << *workspace_size;
+  LOG_DEBUG3(
+      "[mluOpIndiceConvolutionBackwardData] filter_transpose_size={}, "
+      "transpose_workspace_size={}, output_grad_condence_size={}, "
+      "input_grad_condence_size={}, matmul_workspace_size={}, "
+      "input_grad_tmp_workspace_size={}, input_grad_tmp2_workspace_size={}, "
+      "addn_workspace_size={}",
+      filter_transpose_size, transpose_workspace_size,
+      output_grad_condence_size, input_grad_condence_size,
+      matmul_workspace_size, input_grad_tmp_workspace_size,
+      input_grad_tmp2_workspace_size, addn_workspace_size);
+  LOG_DEBUG3(
+      "[mluOpIndiceConvolutionBackwardData] workspace workspace_size: {}",
+      *workspace_size);
   return MLUOP_STATUS_SUCCESS;
 }
 
@@ -622,7 +631,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardData(
            input_grad_condence_size = 0;
   if (!(filters_desc->getLayout() == MLUOP_LAYOUT_HWCN)) {
     filter_transpose_size = mluOpGetTensorElementNum(filters_desc) * cal_dwidth;
-    VLOG(5) << "host invoke: filter_transpose_size " << filter_transpose_size;
+    LOG_DEBUG3("host invoke: filter_transpose_size {}", filter_transpose_size);
   }
   output_grad_condence_size = getMaxNumInArray(indice_num, K) *
                               output_grad_desc->getDimIndex(1) * cal_dwidth;
@@ -645,7 +654,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardData(
     getPermuteArray(filters_desc->getLayout(), permute);
     for (int i = 0; i < filters_desc->getDim(); ++i) {
       filter_transpose_dims[i] = filters_desc->getDimIndex(permute[i]);
-      VLOG(5) << "permute " << permute[i];
+      LOG_DEBUG3("permute {}", permute[i]);
     }
     CHECK_RETURN(api_name, mluOpSetTensorDescriptor(
                                filter_transpose_desc, MLUOP_LAYOUT_ARRAY,
@@ -720,7 +729,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardData(
   // filters DHW dim loop
   int kk_count = 0;
   for (size_t kk = 0; kk < K; ++kk) {
-    VLOG(5) << "indice_num " << indice_num[kk];
+    LOG_DEBUG3("indice_num {}", indice_num[kk]);
     if (indice_num[kk] == 0) {
       continue;
     }
@@ -910,11 +919,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpIndiceConvolutionBackwardData(
       // the last output ptr must be input_grad to avoid extra cnnlCopy
       addn_array[1] = (void *)input_grad_tmp;
       input_grad_result_ptr = (int8_t *)input_grad;
-      VLOG(5) << "workspace_input_grad_tmp + input_grad_tmp => input_grad";
+      LOG_DEBUG3("workspace_input_grad_tmp + input_grad_tmp => input_grad");
     } else {
       addn_array[1] = input_grad;
       input_grad_result_ptr = (int8_t *)input_grad_tmp;
-      VLOG(5) << "workspace_input_grad_tmp + input_grad     => input_grad_tmp";
+      LOG_DEBUG3("workspace_input_grad_tmp + input_grad     => input_grad_tmp");
     }
 
     size_t addn_workspace_size = 0;

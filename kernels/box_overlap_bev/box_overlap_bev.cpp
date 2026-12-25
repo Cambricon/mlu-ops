@@ -38,7 +38,7 @@ static void policyFunc(const mluOpHandle_t handle, cnrtDim3_t *k_dim,
     k_dim->x = 1;
     k_dim->y = 1;
     k_dim->z = 1;
-    VLOG(5) << "Launch Kernel MLUKernelBoxOverlapDev in BLOCK type";
+    LOG_DEBUG3("Launch Kernel MLUKernelBoxOverlapDev in BLOCK type");
     return;
   }
 
@@ -57,7 +57,7 @@ static void policyFunc(const mluOpHandle_t handle, cnrtDim3_t *k_dim,
     *k_type = cnrtFuncTypeBlock;
     k_dim->x = 1;
     k_dim->y = 1;
-    VLOG(5) << "Launch Kernel MLUKernelBoxOverlapBev in BLOCK type";
+    LOG_DEBUG3("Launch Kernel MLUKernelBoxOverlapBev in BLOCK type");
     return;
   }
 }
@@ -85,72 +85,65 @@ mluOpStatus_t MLUOP_WIN_API mluOpBoxOverlapBev(
   PARAM_CHECK_EQ("[mluOpBoxOverlapBev]", boxes1_desc->getDim(), 2);
   PARAM_CHECK_EQ("[mluOpBoxOverlapBev]", boxes2_desc->getDim(), 2);
   if (boxes1_desc->getDimIndex(0) > MAX_BOX_NUM) {
-    LOG(ERROR)
-        << "[mluOpBoxOverlapBev]: Check failed: "
-        << "the number of boxes must not exceed "
-        << MAX_BOX_NUM << "."
-        << "But now box1's first dimension is "
-        << boxes1_desc->getDimIndex(0) << ".";
+    LOG_ERROR(
+        "[mluOpBoxOverlapBev]: Check failed: the number of boxes must not "
+        "exceed {}.But now box1's first dimension is {}.",
+        MAX_BOX_NUM, boxes1_desc->getDimIndex(0));
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (boxes1_desc->getDimIndex(boxes1_desc->getDim() - 1) !=
       PCDET_SINGLE_BOX_DIM) {
-    LOG(ERROR)
-        << "[mluOpBoxOverlapBev]: Check failed: The Boxes' last dimension "
-           "should be 7 ."
-        << "But now box1's last dimension is "
-        << boxes1_desc->getDimIndex(boxes1_desc->getDim() - 1) << ".";
+    LOG_ERROR(
+        "[mluOpBoxOverlapBev]: Check failed: The Boxes' last dimension "
+        "should be 7 .But now box1's last dimension is {}.",
+        boxes1_desc->getDimIndex(boxes1_desc->getDim() - 1));
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (boxes2_desc->getDimIndex(0) > MAX_BOX_NUM) {
-    LOG(ERROR)
-        << "[mluOpBoxOverlapBev]: Check failed: "
-        << "the number of boxes must not exceed "
-        << MAX_BOX_NUM << "."
-        << "But now box2's first dimension is "
-        << boxes2_desc->getDimIndex(0) << ".";
+    LOG_ERROR(
+        "[mluOpBoxOverlapBev]: Check failed: the number of boxes must not "
+        "exceed {}.But now box2's first dimension is {}.",
+        MAX_BOX_NUM, boxes2_desc->getDimIndex(0));
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (boxes2_desc->getDimIndex(boxes2_desc->getDim() - 1) !=
       PCDET_SINGLE_BOX_DIM) {
-    LOG(ERROR)
-        << "[mluOpBoxOverlapBev]: Check failed: The Boxes' last dimension "
-           "should be 7 ."
-        << "But now box2's last dimension is "
-        << boxes2_desc->getDimIndex(boxes2_desc->getDim() - 1) << ".";
+    LOG_ERROR(
+        "[mluOpBoxOverlapBev]: Check failed: The Boxes' last dimension "
+        "should be 7 .But now box2's last dimension is {}.",
+        boxes2_desc->getDimIndex(boxes2_desc->getDim() - 1));
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (overlaps_desc->getDimIndex(0) != boxes1_desc->getDimIndex(0)) {
-    LOG(ERROR) << "[mluOpBoxOverlapBev] Check failed: "
-               << "overlaps_desc->getDimIndex(0) should equal to "
-                  "boxes1_desc->getDimIndex(0). But now "
-               << "overlaps_desc->getDimIndex(0) is "
-               << overlaps_desc->getDimIndex(0)
-               << ", boxes1_desc->getDimIndex(0) is "
-               << boxes1_desc->getDimIndex(0) << ".";
+    LOG_ERROR(
+        "[mluOpBoxOverlapBev] Check failed: overlaps_desc->getDimIndex(0) "
+        "should equal to boxes1_desc->getDimIndex(0). But now "
+        "overlaps_desc->getDimIndex(0) is {}, boxes1_desc->getDimIndex(0) "
+        "is {}.",
+        overlaps_desc->getDimIndex(0), boxes1_desc->getDimIndex(0));
     return MLUOP_STATUS_BAD_PARAM;
   }
 
   if (overlaps_desc->getDim() != 2) {
-    LOG(ERROR) << "[mluOpBoxOverlapBev] Check failed: "
-               << "overlaps_desc->getDim() should equal to 2. But now is "
-               << overlaps_desc->getDim() << ".";
+    LOG_ERROR(
+        "[mluOpBoxOverlapBev] Check failed: overlaps_desc->getDim() "
+        "should equal to 2. But now is {}.",
+        overlaps_desc->getDim());
     return MLUOP_STATUS_BAD_PARAM;
   }
 
   if (overlaps_desc->getDimIndex(1) != boxes2_desc->getDimIndex(0)) {
-    LOG(ERROR)
-        << "[mluOpBoxOverlapBev] Check failed: "
-        << "overlaps_desc's last dim should equal to boxes2_desc's first dim "
-        << boxes2_desc->getDimIndex(0)
-        << ", But now overlaps_desc's last dim is "
-        << overlaps_desc->getDimIndex(1) << ".";
+    LOG_ERROR(
+        "[mluOpBoxOverlapBev] Check failed: overlaps_desc's last dim "
+        "should equal to boxes2_desc's first dim {}, But now "
+        "overlaps_desc's last dim is {}.",
+        boxes2_desc->getDimIndex(0), overlaps_desc->getDimIndex(1));
     return MLUOP_STATUS_BAD_PARAM;
   }
 
   // 0-element check, after dim and shape check
   if (boxes1_desc->getDimIndex(0) * boxes2_desc->getDimIndex(0) == 0) {
-    VLOG(5) << "[mluOpBoxOverlapBev] Skip zero element boxes.";
+    LOG_DEBUG3("[mluOpBoxOverlapBev] Skip zero element boxes.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -194,8 +187,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpBoxOverlapBev(
   cnrtFunctionType_t k_type;
   policyFunc(handle, &k_dim, &k_type, num_box1, num_box2);
 
-  VLOG(5) << "[mluOpBoxOverlapBev] launch kernel policyFunc"
-          << "[" << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3("[mluOpBoxOverlapBev] launch kernel policyFunc[{}, {}, {}].",
+             k_dim.x, k_dim.y, k_dim.z);
 
   CHECK_RETURN("[mluOpBoxOverlapBev]",
                (KernelBoxOverlapBev(k_dim, k_type, handle->queue,

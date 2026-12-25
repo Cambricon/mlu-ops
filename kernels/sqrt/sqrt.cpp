@@ -41,7 +41,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpSqrt(mluOpHandle_t handle,
                                       const void *x,
                                       const mluOpTensorDescriptor_t y_desc,
                                       void *y) {
-  VLOG(5) << op_name_forward << " begin: ";
+  LOG_DEBUG3("{} begin: ", op_name_forward);
   mluOpComputationPreference_t support_prefer_type[2] = {
       MLUOP_COMPUTATION_FAST, MLUOP_COMPUTATION_HIGH_PRECISION};
   mluOpStatus_t param_check_prefer = MLUOP_STATUS_BAD_PARAM;
@@ -51,10 +51,10 @@ mluOpStatus_t MLUOP_WIN_API mluOpSqrt(mluOpHandle_t handle,
     }
   }
   if (param_check_prefer != MLUOP_STATUS_SUCCESS) {
-    LOG(ERROR) << op_name_forward
-               << ":prefer's mode is not supported, it should be "
-                  "MLUOP_COMPUTATION_FAST "
-                  "or MLUOP_COMPUTATION_HIGH_PRECISION.";
+    LOG_ERROR(
+        "{}:prefer's mode is not supported, it should be "
+        "MLUOP_COMPUTATION_FAST or MLUOP_COMPUTATION_HIGH_PRECISION.",
+        op_name_forward);
     return param_check_prefer;
   }
 
@@ -91,8 +91,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpSqrt(mluOpHandle_t handle,
   }
   // check stride
   if (mluop::strideCaseWithNotConsistentDense(2, x_desc, y_desc)) {
-    LOG(ERROR) << op_name_forward
-               << ": stride case with not consistent dense is not supported.";
+    LOG_ERROR("{}: stride case with not consistent dense is not supported.",
+              op_name_forward);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
 
@@ -117,7 +117,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpSqrt(mluOpHandle_t handle,
   size_t dim_x = mluOpGetTensorElementNum(x_desc);
 
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
-  VLOG(5) << "kernel Kernel3StagePipelineSqrt.";
+  LOG_DEBUG3("kernel Kernel3StagePipelineSqrt.");
   CHECK_RETURN("[mluOpSqrt] ", Kernel3StagePipelineSqrt(
                                    k_dim, k_type, handle->queue,
                                    x_desc->getDtype(), prefer, x, y, dim_x));
@@ -142,8 +142,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpSqrtBackward(
 
   // check stride
   if (mluop::strideCaseWithNotConsistentDense(3, y_desc, dy_desc, dx_desc)) {
-    LOG(ERROR) << op_name_backward
-               << " stride case with not consistent dense is not supported.";
+    LOG_ERROR("{} stride case with not consistent dense is not supported.",
+              op_name_backward);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
 
@@ -161,7 +161,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpSqrtBackward(
   binaryOpPolicyFunc(handle, ALIGN_SIZE, &k_dim, &k_type, y_desc);
 
   size_t num_elem = mluOpGetTensorElementNum(y_desc);
-  VLOG(5) << "Kernel Kernel3StagePipelineSqrtBackward.";
+  LOG_DEBUG3("Kernel Kernel3StagePipelineSqrtBackward.");
   CHECK_RETURN("[mluOpSqrtBackward] ",
                Kernel3StagePipelineSqrtBackward(k_dim, k_type, handle->queue,
                                                 y_desc->getDtype(), y, diff_y,

@@ -115,11 +115,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetMaskedCol2imForwardWorkspaceSize(
     return status;
   }
   if (mluOpGetTensorElementNum(im_desc) == 0 || col_desc->getDimIndex(0) == 0) {
-    LOG(ERROR) << "[mluOpMaskedCol2imForward] Zero element tensor failure.";
+    LOG_ERROR("[mluOpMaskedCol2imForward] Zero element tensor failure.");
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (mluOpGetTensorElementNum(mask_h_idx_desc) == 0) {
-    VLOG(5) << "[mluOpMaskedCol2imForward] Skip zero element tensor.";
+    LOG_DEBUG3("[mluOpMaskedCol2imForward] Skip zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
   *workspace_size = col_desc->getTotalTensorSize();
@@ -235,11 +235,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpMaskedCol2imForward(
     return status;
   }
   if (mluOpGetTensorElementNum(im_desc) == 0 || col_desc->getDimIndex(0) == 0) {
-    LOG(ERROR) << "[mluOpMaskedCol2imForward] Zero element tensor failure.";
+    LOG_ERROR("[mluOpMaskedCol2imForward] Zero element tensor failure.");
     return MLUOP_STATUS_BAD_PARAM;
   }
   if (mluOpGetTensorElementNum(mask_h_idx_desc) == 0) {
-    VLOG(5) << "[mluOpMaskedCol2imForward] Skip zero element tensor.";
+    LOG_DEBUG3("[mluOpMaskedCol2imForward] Skip zero element tensor.");
     uint64_t fill_value = 0x0;
     DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle, cnnl_handle);
     DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(im_desc, cnnl_output_desc);
@@ -281,7 +281,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMaskedCol2imForward(
   const int mask_cnt = mask_h_idx_desc->getDimIndex(0);
   policyFunc(handle, mask_cnt, &k_dim, &k_type);
 
-  VLOG(5) << "[mluOpMaskedCol2imForward] cnnlFill_v3 start.";
+  LOG_DEBUG3("[mluOpMaskedCol2imForward] cnnlFill_v3 start.");
   const int im_dim = im_desc->getDim();
   int NCHW2NHWC_permute[4] = {0, 2, 3, 1};
   int im_NHWC_dims[4] = {0, 0, 0, 0};
@@ -305,9 +305,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpMaskedCol2imForward(
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
     DESTROY_CNNL_HANDLE(cnnl_handle);
   }
-  VLOG(5) << "[mluOpMaskedCol2imForward] cnnlFill_v3 end.";
+  LOG_DEBUG3("[mluOpMaskedCol2imForward] cnnlFill_v3 end.");
 
-  VLOG(5) << "[mluOpMaskedCol2imForward] cnnlTranspose_v2 col start.";
+  LOG_DEBUG3("[mluOpMaskedCol2imForward] cnnlTranspose_v2 col start.");
 
   int col_dim = col_desc->getDim();
   int col_permute[2] = {1, 0};
@@ -327,26 +327,26 @@ mluOpStatus_t MLUOP_WIN_API mluOpMaskedCol2imForward(
                       col_workspace, transpose_workspace));
   CHECK_RETURN("[mluOpMaskedCol2imForward]",
                mluOpDestroyTensorDescriptor(col_MC_desc_tmp));
-  VLOG(5) << "[mluOpMaskedCol2imForward] cnnlTranspose_v2 col end.";
+  LOG_DEBUG3("[mluOpMaskedCol2imForward] cnnlTranspose_v2 col end.");
 
   const int channels = im_desc->getDimIndex(1);
-  VLOG(5) << "Launch kernel MLUUnion1MaskedCol2imForward<<<" << k_dim.x << ", "
-          << k_dim.y << ", " << k_dim.z << ">>>.";
+  LOG_DEBUG3("Launch kernel MLUUnion1MaskedCol2imForward<<<{}, {}, {}>>>.",
+             k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN("[mluOpMaskedCol2imForward]",
                KernelMaskedCol2imForward(k_dim, k_type, handle->queue,
                                          input_dtype, col_workspace, height,
                                          width, channels, mask_h_idx,
                                          mask_w_idx, mask_cnt, im_workspace));
-  VLOG(5) << "Finish launch MLUUnion1MaskedCol2imForward.";
+  LOG_DEBUG3("Finish launch MLUUnion1MaskedCol2imForward.");
 
-  VLOG(5) << "[mluOpMaskedCol2imForward] cnnlTranspose_v2 im start.";
+  LOG_DEBUG3("[mluOpMaskedCol2imForward] cnnlTranspose_v2 im start.");
   int im_permute[4] = {0, 3, 1, 2};
   CHECK_RETURN("[mluOpMaskedCol2imForward]",
                transposeTensor(handle, im_NHWC_desc_tmp, im_workspace,
                                im_permute, im_desc, im, transpose_workspace));
   CHECK_RETURN("[mluOpMaskedCol2imForward]",
                mluOpDestroyTensorDescriptor(im_NHWC_desc_tmp));
-  VLOG(5) << "[mluOpMaskedCol2imForward] cnnlTranspose_v2 im end.";
+  LOG_DEBUG3("[mluOpMaskedCol2imForward] cnnlTranspose_v2 im end.");
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;
 }
