@@ -55,6 +55,11 @@ mluOpStatus_t MLUOP_WIN_API mluOpBlockKernelFocalLossSigmoidBackwardFloat(
     const int32_t deal_n, const int32_t dim_c, void *output);
 
 #if __BANG_ARCH__ == 592 || (__BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0)
+// The packed compare operates on groups of 16 lanes. With 256 classes,
+// out-of-range labels need a ninth bit, so use the 16-bit path at the limit.
+constexpr int kFocalGroupWidth = 16;
+constexpr int kFocalMaxClasses = 256;
+
 // Fold sigmoid's negation into the base-2 exponent conversion.
 static __mlu_func__ void focalSigmoid(float *dst, const float *src, int count) {
 #if __BANG_ARCH__ == 617
@@ -118,12 +123,14 @@ static __mlu_func__ void focalLossTargetMask(float *bits, float *scratch,
       : "memory");
   // Group comparisons are row-local. For cols < 256, wrapping both
   // flattened indices and labels modulo 256 keeps the sentinel distinct.
-  if ((Forward || __BANG_ARCH__ == 613) && cols < 256) {
+  if ((Forward || __BANG_ARCH__ == 613) && cols < kFocalMaxClasses) {
     // Word i packs four consecutive indices 4i + {0,1,2,3}.
     __bang_int322int8((int8_t *)labels, labels, rows, 0, 0);
     const int words = rows * cols / 4;
     __bang_incseq(indices, words);
-    __bang_band_scalar(indices, indices, 63, words);
+    // Each packed word advances four byte indices modulo 256.
+    constexpr int kWordMask = kFocalMaxClasses / sizeof(int32_t) - 1;
+    __bang_band_scalar(indices, indices, kWordMask, words);
     __asm__ volatile(
         "fuse.nram.s32 [%[i]], %[n], [%[i]], .mul(0x04040404), "
         ".add(0x03020100);" ::[i] "r"(indices),

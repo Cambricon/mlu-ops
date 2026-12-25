@@ -35,6 +35,14 @@ __nram__ int8_t nram_buffer[MAX_NRAM_SIZE];
 
 namespace forward {
 
+// The half input is loaded into the upper half of the float tile. Its
+// offset, the conversion count and the allocation must use the same unit.
+template <typename T>
+static __mlu_func__ int32_t tileAlignment() {
+  return sizeof(T) == sizeof(half) ? COMPUTE_COUNT_ALIGN
+                                   : NFU_ALIGN_SIZE / sizeof(float);
+}
+
 /*
  * Functions Table
  * |----------|------------------------------------|
@@ -51,15 +59,13 @@ __mlu_func__ void inplaceConvert(int8_t *nram_ptr, const int32_t count) {
 template <>
 __mlu_func__ void inplaceConvert<float, half>(int8_t *nram_ptr,
                                               const int32_t count) {
-  __bang_float2half_rd((half *)nram_ptr, (float *)nram_ptr,
-                       PAD_UP(count, COMPUTE_COUNT_ALIGN));
+  __bang_float2half_rd((half *)nram_ptr, (float *)nram_ptr, count);
 }
 
 template <>
 __mlu_func__ void inplaceConvert<half, float>(int8_t *nram_ptr,
                                               const int32_t count) {
-  __bang_half2float((float *)nram_ptr, (half *)nram_ptr + count,
-                    PAD_UP(count, COMPUTE_COUNT_ALIGN));
+  __bang_half2float((float *)nram_ptr, (half *)nram_ptr + count, count);
 }
 
 template <typename T>
@@ -82,7 +88,7 @@ __mlu_func__ void loadInput<half>(int8_t *nram_input, half *dram_input,
                                   const int32_t count) {
   // load into the second half of input space for inplace convertion half2float
   const int32_t deal_num =
-      PAD_UP(dst_stride * count / sizeof(half), NFU_ALIGN_SIZE / sizeof(float));
+      PAD_UP(dst_stride * count / sizeof(half), tileAlignment<half>());
   if (dst_stride == src_stride) {
     __memcpy_async((half *)nram_input + deal_num, (half *)dram_input,
                    size * count, GDRAM2NRAM);
@@ -128,10 +134,15 @@ __mlu_func__ void compute(const focalLossSigmoidPreference_t prefer,
       has_weight ? PAD_UP(c_seg, NFU_ALIGN_SIZE / sizeof(float)) : c_seg;
 
 #if __BANG_ARCH__ == 592 || (__BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0)
-  if (!has_weight && !partition_nc && prefer == COMPUTATION_HIGH_PRECISION &&
-      gamma == 2.0f && c_num <= 256 && n_seg >= 2
 #if __BANG_ARCH__ != 592
-      && deal_num >= 64 && c_num % 16 == 0
+  // Two independently aligned bit masks share the output tile.
+  constexpr int kMaskAlign = NFU_ALIGN_SIZE / sizeof(float);
+  constexpr int kBitsPerWord = 8 * sizeof(uint32_t);
+#endif
+  if (!has_weight && !partition_nc && prefer == COMPUTATION_HIGH_PRECISION &&
+      gamma == 2.0f && c_num <= kFocalMaxClasses && n_seg >= 2
+#if __BANG_ARCH__ != 592
+      && deal_num >= 2 * kMaskAlign && c_num % kFocalGroupWidth == 0
 #endif
   ) {
 #if __BANG_ARCH__ == 592
@@ -140,7 +151,8 @@ __mlu_func__ void compute(const focalLossSigmoidPreference_t prefer,
                    alpha, false);
 #else
     // Reserve disjoint packed predicates for the target and infinity checks.
-    float *pred = output + PAD_UP((deal_num + 31) / 32, 32);
+    float *pred = output + PAD_UP((deal_num + kBitsPerWord - 1) / kBitsPerWord,
+                                  kMaskAlign);
     focalLossTargetMask<true>(output, compute_a, target, n_seg, c_num);
     __bang_mul_scalar(compute_a, input, -1.0f, deal_num);
     __bang_select(input, output, compute_a, input, deal_num);
@@ -207,7 +219,8 @@ __mlu_func__ void compute(const focalLossSigmoidPreference_t prefer,
 
 #if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
   if (!has_weight && !partition_nc && prefer != COMPUTATION_FAST &&
-      c_num % 16 == 0 && c_num <= 256 && n_seg >= 2) {
+      c_num % kFocalGroupWidth == 0 && c_num <= kFocalMaxClasses &&
+      n_seg >= 2) {
     focalLossTargetMask<true>(compute_a, output, target, n_seg, c_num);
     __bang_mul_scalar(output, input, -1.0f, deal_num);
     __bang_select(input, compute_a, output, input, deal_num);
@@ -218,7 +231,7 @@ __mlu_func__ void compute(const focalLossSigmoidPreference_t prefer,
     __bang_select(output, compute_a, -alpha, output, deal_num);
   } else
 #endif
-  if (prefer == COMPUTATION_FAST) {
+      if (prefer == COMPUTATION_FAST) {
     __bang_write_value(output, deal_num, alpha - 1.0f);
     /********* COMPUTATION_FAST *********/
 #if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
@@ -354,12 +367,12 @@ __mlu_func__ void startPipeline(
 
   const int32_t c_seg_align_num = PAD_UP(c_seg, NFU_ALIGN_SIZE / sizeof(float));
   const int32_t c_num = has_weight ? c_seg_align_num : c_seg;
-  const int32_t deal_num =
-      PAD_UP(n_seg * c_num, NFU_ALIGN_SIZE / sizeof(float));
+  const int32_t deal_num = PAD_UP(n_seg * c_num, tileAlignment<T>());
 
   const int32_t load_size = c_seg * sizeof(T);
-  const int32_t dram_stride = c * sizeof(T);
   const int32_t nram_stride = c_num * sizeof(T);
+  // NC tiles contain one row, so no full-width byte stride is needed.
+  const int32_t dram_stride = partition_nc ? nram_stride : c * sizeof(T);
   const int32_t repeat = n / n_seg;
   const int32_t remain = n % n_seg;
 
@@ -367,7 +380,7 @@ __mlu_func__ void startPipeline(
     loadInput<T>(nram_weight, (T *)weight, load_size, nram_stride, dram_stride,
                  1);
     __sync();
-    inplaceConvert<T, float>(nram_weight, c_seg_align_num);
+    inplaceConvert<T, float>(nram_weight, PAD_UP(c_seg, tileAlignment<T>()));
   }
 
   /*
@@ -492,8 +505,7 @@ __mlu_func__ void startPipeline(
   }
 
   if (remain > 0) {
-    const int32_t rem_num =
-        PAD_UP(remain * c_num, NFU_ALIGN_SIZE / sizeof(float));
+    const int32_t rem_num = PAD_UP(remain * c_num, tileAlignment<T>());
     inplaceConvert<T, float>(nram_input + (repeat % 2) * pingpong_offset,
                              rem_num);
     compute(prefer, (float *)(nram_input + (repeat % 2) * pingpong_offset),
@@ -504,7 +516,7 @@ __mlu_func__ void startPipeline(
             alpha, gamma, (float *)nram_compute_a, (float *)nram_compute_b,
             (float *)(nram_output + (repeat % 2) * pingpong_offset));
     inplaceConvert<float, T>(nram_output + (repeat % 2) * pingpong_offset,
-                             deal_num);
+                             rem_num);
     __sync();
 
     storeOutput<T>((T *)output + repeat * c * n_seg,
@@ -551,37 +563,39 @@ __mlu_func__ void partitionInput(const focalLossSigmoidPreference_t prefer,
   const int32_t has_weight = weight != NULL;
   const int32_t split_pipeline_num = 6;
   const int32_t split_target_num = 2;
+  const int32_t tile_align_bytes = tileAlignment<T>() * sizeof(float);
   const int32_t threshold_c =
       PAD_DOWN((MAX_NRAM_SIZE - split_target_num * NFU_ALIGN_SIZE) /
                    (split_pipeline_num + has_weight),
-               NFU_ALIGN_SIZE) /
+               tile_align_bytes) /
       sizeof(float);
-  const int32_t c_align = PAD_UP(c, NFU_ALIGN_SIZE / sizeof(float));
-  const int32_t c_align_size = c_align * sizeof(float);
-
   if (c <= threshold_c) {
+    const int32_t c_align = PAD_UP(c, NFU_ALIGN_SIZE / sizeof(float));
+    const int32_t c_align_size = PAD_UP(c, tileAlignment<T>()) * sizeof(float);
     // partition N
-    int32_t c_num = c;
-    int32_t reservered_align_size =
-        (split_target_num + split_pipeline_num) * NFU_ALIGN_SIZE;
-    int32_t weight_size = 0;
-    if (has_weight) {
-      c_num = c_align;
-      reservered_align_size = split_target_num * NFU_ALIGN_SIZE;
-      weight_size = c_align_size;
-    }
-    const int32_t remain_size =
-        MAX_NRAM_SIZE - weight_size - reservered_align_size;
+    const int32_t c_num = has_weight ? c_align : c;
+    const int32_t weight_size = has_weight ? c_align_size : 0;
+    // Reserve alignment slack for six float tiles and both target buffers.
+    // threshold_c already guarantees that one aligned row fits even when
+    // subtracting this worst-case slack would give a zero-row tile.
+    const int32_t remain_size = MAX_NRAM_SIZE - weight_size -
+                                split_target_num * NFU_ALIGN_SIZE -
+                                split_pipeline_num * tile_align_bytes;
     int32_t n_seg = remain_size / (split_pipeline_num * c_num * sizeof(float) +
                                    split_target_num * sizeof(int32_t));
+    if (n_seg == 0) {
+      n_seg = 1;
+    }
 #if __BANG_ARCH__ >= 613 && __MLU_SRAM_SIZE__ != 0
-    if (!has_weight && c_num <= 256 && c_num % 16 == 0 && gamma == 2.0f &&
+    if (!has_weight && c_num <= kFocalMaxClasses &&
+        c_num % kFocalGroupWidth == 0 && gamma == 2.0f &&
         n * c_num <= (2 * kFocalTileElements) &&
-        n_seg * c_num > kFocalTileElements)
+        n_seg * c_num > kFocalTileElements) {
       n_seg = kFocalTileElements / c_num;
+    }
 #endif
     const int32_t split_pipeline_size =
-        PAD_UP(c_num * n_seg * sizeof(float), NFU_ALIGN_SIZE);
+        PAD_UP(c_num * n_seg * sizeof(float), tile_align_bytes);
     const int32_t compute_size = 2 * split_pipeline_size;
     const int32_t pingpong_offset =
         (MAX_NRAM_SIZE - weight_size - compute_size) / 2;
@@ -602,7 +616,7 @@ __mlu_func__ void partitionInput(const focalLossSigmoidPreference_t prefer,
     const int32_t remain_size =
         MAX_NRAM_SIZE - weight_size - split_target_num * NFU_ALIGN_SIZE;
     const int32_t split_pipeline_size =
-        PAD_DOWN(remain_size / split_pipeline_num, NFU_ALIGN_SIZE);
+        PAD_DOWN(remain_size / split_pipeline_num, tile_align_bytes);
     const int32_t c_seg = split_pipeline_size / sizeof(float);
     const int32_t n_seg = 1;
     const int32_t compute_size = 2 * split_pipeline_size;
@@ -617,7 +631,7 @@ __mlu_func__ void partitionInput(const focalLossSigmoidPreference_t prefer,
     int8_t *nram_output = nram_input + split_pipeline_size;
     int8_t *nram_target = nram_output + split_pipeline_size;
 
-    const int32_t loop_num = (c + c_seg - 1) / c_seg;
+    const int32_t loop_num = 1 + (c - 1) / c_seg;
     const int32_t partition_nc = 1;
     for (int32_t i = 0; i < loop_num; ++i) {
       const int32_t c_index = i * c_seg;
@@ -637,6 +651,7 @@ __mlu_global__ void MLUUnion1KernelFocalLossSigmoidForward(
     const void *target, const void *weight, const int32_t N, const int32_t C,
     const float alpha, const float gamma, void *output) {
   const int32_t n_seg = N / taskDim + (int32_t)((N % taskDim) > taskId);
+  if (n_seg == 0) return;
   const int32_t n_offset = (N % taskDim) > taskId
                                ? (N / taskDim + 1) * taskId
                                : N / taskDim * taskId + N % taskDim;

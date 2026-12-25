@@ -39,6 +39,15 @@ static void policyFunc(const mluOpHandle_t handle, cnrtDim3_t *k_dim,
   k_dim->x = handle->core_num_per_cluster;
   k_dim->y = mluop::runtime::getClusterLimitCapability(handle);
   k_dim->z = 1;
+  // Each task owns independent rows and only uses private NRAM. On a full
+  // MTP617 device, a single busy core can force a second wave of Union1
+  // tasks. Block scheduling leaves one core free without losing a cluster.
+  if (handle->arch == MLUOP_MTP617 && handle->capability_cluster_num > 1 &&
+      handle->capability_cluster_num == handle->cluster_num) {
+    *k_type = cnrtFuncTypeBlock;
+    k_dim->x = k_dim->x * k_dim->y - 1;
+    k_dim->y = 1;
+  }
 }
 
 /*
@@ -231,10 +240,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpFocalLossSigmoidForward(
   policyFunc(handle, &k_dim, &k_type);
 
   // Launch Kernel
-  const uint64_t core_dim = handle->core_num_per_cluster;
-  VLOG(5) << "Launch Kernel MLUKernelFocalLossSigmoidForward<<<Union"
-          << k_type / core_dim << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << ">>>";
+  VLOG(5) << "Launch FocalLossSigmoidForward type=" << k_type << " grid=("
+          << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << ")";
   if (input_desc->getDtype() == MLUOP_DTYPE_HALF) {
     CHECK_RETURN("[mluOpBlockKernelFocalLossSigmoidForwardHalf]",
                  mluOpBlockKernelFocalLossSigmoidForwardHalf(
@@ -545,9 +552,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpFocalLossSigmoidBackward(
   cnrtFunctionType_t k_type;
   policyFunc(handle, &k_dim, &k_type);
 
-  VLOG(5) << "Launch Kernel MLUBlockFocalLossSigmoidBackward<<<Union"
-          << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << ">>>";
+  VLOG(5) << "Launch FocalLossSigmoidBackward type=" << k_type << " grid=("
+          << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << ")";
   if (is_half) {
     CHECK_RETURN("[mluOpBlockKernelFocalLossSigmoidBackwardHalf]",
                  mluOpBlockKernelFocalLossSigmoidBackwardHalf(
