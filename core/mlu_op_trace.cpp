@@ -23,7 +23,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <chrono>  // NOLINT
@@ -282,7 +281,7 @@ class mluOpTrace {
  private:
   mluOpTrace() {
 #if DEBUG
-    std::puts("mluOpTrace singleten init");
+    LOG_DEBUG1("mluOpTrace singleten init");
 #endif
   }
   const std::string raw_data_dir_ = getRawDataDirName();
@@ -316,7 +315,7 @@ static void traceApi(const int *api_idx, void *) {
 
 #if 0  // Alternate loader hook for debugging initialization order.
 static void __attribute__((constructor)) _my_init() {
-  std::puts("====== mluop_trace constructor");
+  LOG_DEBUG1("====== mluop_trace constructor");
   mluOpTrace::enable(load_config_from_env_mluop_trace());
 }
 #else
@@ -327,7 +326,6 @@ static int __attribute__((unused)) enable_flag =
 #if DEBUG
 static void __attribute__((destructor(105))) mluOpTraceLibDestructor() {
   // This hook can run after LogEngine has shut down.
-  std::puts("\033[1;33m mluop_trace fini \033[0m");
-  std::fflush(stdout);
+  LOG_DEBUG1("mluop_trace fini");
 }
 #endif
