@@ -313,19 +313,18 @@ static void traceApi(const int *api_idx, void *) {
   mluOpTrace::addApi(*api_idx);
 }
 
-#if 0  // Alternate loader hook for debugging initialization order.
+// For debug purpose
+#if 0
 static void __attribute__((constructor)) _my_init() {
   LOG_DEBUG1("====== mluop_trace constructor");
   mluOpTrace::enable(load_config_from_env_mluop_trace());
 }
-#else
+#endif
 static int __attribute__((unused)) enable_flag =
     mluOpTrace::enable(load_config_from_env_mluop_trace());
-#endif
 
-#if DEBUG
 static void __attribute__((destructor(105))) mluOpTraceLibDestructor() {
-  // This hook can run after LogEngine has shut down.
+#if DEBUG
   LOG_DEBUG1("mluop_trace fini");
-}
 #endif
+}
