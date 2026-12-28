@@ -248,8 +248,12 @@ class mluOpTrace {
       VLOG(7) << "MLUOP Trace enabled";
     }
     if (config) {
-      // Trace destruction logs write errors and unregisters its subscriptions.
+      // The trace destructor needs a live LogEngine to report write errors.
       (void)mluop::log::LogEngine::acquire();
+      // Both subscribe calls use Publisher::instance() after getInstance()
+      // constructs the trace. If the first subscription constructed Publisher,
+      // it would be destroyed before the trace. Construct Publisher here so
+      // ~mluOpTrace() can safely unsubscribe during shutdown.
       (void)mluop::pubsub::Publisher::instance();
       getInstance().subscribeTraceKernel();
       getInstance().subscribeTraceApi();
