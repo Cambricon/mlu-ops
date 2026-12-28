@@ -38,6 +38,7 @@
 #include "core/tool.h"
 #include "core/config_env.h"
 #include "core/mlu_op_internal_api.h"
+#include "core/subscriber.hpp"
 
 #define TRACE_RAW_DATA_FILE_NAME std::string("mlu_op_trace_raw_data")
 #define TRACE_RAW_DATA_DIR_DEFAULT std::string(".")
@@ -241,14 +242,14 @@ class mluOpTrace {
 
   static int enable(uint32_t config) {
     if (mluop::getBoolEnvVar(CFG_ENUM_TO_STR(MLUOP_DUMP_API_COUNT), false)) {
-      // if (flag_dump_api()) {
-      // FIXME this is workaround to trigger cnlog init, and I could not init
-      // mluOpTrace before cnlog
       LOG(INFO) << "MLUOP Trace enabled";
     } else {
       VLOG(7) << "MLUOP Trace enabled";
     }
     if (config) {
+      // Trace destruction logs write errors and unregisters its subscriptions.
+      (void)mluop::log::LogEngine::acquire();
+      (void)mluop::pubsub::Publisher::instance();
       getInstance().subscribeTraceKernel();
       getInstance().subscribeTraceApi();
     }
@@ -274,13 +275,7 @@ class mluOpTrace {
   static inline bool flag_dump_api() { return getInstance().dump_api_count_; }
 
  private:
-  mluOpTrace()
-      : api_counter_(
-            std::vector<std::atomic_int>(0)) {
-#if DEBUG
-    printf("mluOpTrace singleten init\n");
-#endif
-  }
+  mluOpTrace() = default;
   const std::string raw_data_dir_ = getRawDataDirName();
   const std::string api_filename_ = API_FILE_NAME;
   const std::string kernel_filename_ = KERNEL_FILE_NAME;
@@ -310,18 +305,5 @@ static void traceApi(const int *api_idx, void *) {
   mluOpTrace::addApi(*api_idx);
 }
 
-// For debug purpose
-#if 0
-static void __attribute__((constructor)) _my_init() {
-  printf("====== mluop_trace constructor\n");
-  mluOpTrace::enable(load_config_from_env_mluop_trace());
-}
-#endif
 static int __attribute__((unused)) enable_flag =
     mluOpTrace::enable(load_config_from_env_mluop_trace());
-
-static void __attribute__((destructor(105))) mluOpTraceLibDestructor() {
-#if DEBUG
-  std::cout << "\033[1;33m mluop_trace fini \033[0m" << std::endl;
-#endif
-}
