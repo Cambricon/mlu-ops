@@ -37,8 +37,7 @@ done
 ## 运行
 
 ```bash
-# 必须：libcnrt 运行时会 dlopen libcndrv.so，-rpath 不作用于该传递依赖；
-# 未设置时第一条日志即 SIGSEGV(139)，会被误认为用例失败。
+# 若运行时找不到 libcndrv.so，可将 Neuware 的 lib64 目录加入库搜索路径。
 export LD_LIBRARY_PATH=$NEUWARE/lib64:$LD_LIBRARY_PATH
 
 cd /tmp   # verify_logfile 会在 cwd 生成 mlu_op_auto_log，建议临时目录

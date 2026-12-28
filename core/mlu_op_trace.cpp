@@ -277,7 +277,9 @@ class mluOpTrace {
   static inline bool flag_dump_api() { return getInstance().dump_api_count_; }
 
  private:
-  mluOpTrace() {
+  mluOpTrace()
+      : api_counter_(
+            std::vector<std::atomic_int>(0)) {
 #if DEBUG
     LOG_DEBUG1("mluOpTrace singleten init");
 #endif
