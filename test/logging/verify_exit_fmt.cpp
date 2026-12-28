@@ -20,8 +20,7 @@
  * TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  *************************************************************************/
-// 默认停在用户回调，--no-callback 停在 spdlog 格式化阶段。
-// 分进程验证，避免两个在途调用互相延长引擎寿命，掩盖其中一条路径的问题。
+// 回调和 fmt 格式化分进程测试，确保每次只有一条在途日志持有引擎。
 #include <unistd.h>
 
 #include <chrono>  // NOLINT(build/c++11)
@@ -40,21 +39,16 @@
 namespace {
 
 using mluop::log::LogModule;
-// 放 /tmp：即使用例失败退出也不弄脏工作目录。
 char log_path[] = "/tmp/verify_exit_fmt.XXXXXX";
 
-// 等待同步点：上限 10s，防止实现错误把整个回归卡死，超时按失败处理。
-// future 由 main 在线程启动前预取，避免 get_future 与 set_value 跨线程并发。
 void waitFor(std::future<void>& signal) {
   if (signal.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {
     std::abort();
   }
 }
 
-// 全局等级放行所有消息：只有入口关闭才能阻止发射。
 void checkClosed() {
-  // fmt 路径：宏在调用 EmitFmt 前已用 logEngineAlive() 短路，格式串与实参
-  // 都不应求值。
+  // 入口关闭后，fmt 宏应跳过格式串和实参的求值。
   int args = 0;
   int formats = 0;
   auto format = [&] {
@@ -71,10 +65,7 @@ void checkClosed() {
     std::abort();
   }
 
-  // 流式路径：LOG()/VLOG() 的实参按设计总会被求值（先流入 stringstream），
-  // 唯一的关闭防线是 LogMessage::~LogMessage 里 acquire() 返回空指针。这里
-  // 必须走到 acquire()，否则该分支无人覆盖。用计数器证明实参确实被求值，
-  // 未发射由 ~EarlyLogger 的落盘内容精确比对兜底。
+  // 入口关闭后，流式实参仍会求值，消息不会写入文件。
   int stream_args = 0;
   LOG(ERROR) << "exit-period-stream " << ++stream_args;
   VLOG(1) << "exit-period-vlog " << ++stream_args;
@@ -110,12 +101,12 @@ struct EarlyLogger {
   }
 
   ~EarlyLogger() {
-    // 入口必须先关闭，即使工作线程仍持有引擎，也不能接受新日志。
+    // 工作线程仍持有引擎，此时入口应已关闭。
     checkClosed();
     resume.set_value();
     worker.join();
 
-    // 此时最后一个在途引用已释放；重新指定同一文件也应保留已写入的两行。
+    // 最后一个在途引用已释放，配置调用应保留原文件内容和日志等级。
     expectStatus("disable log file", mluOpSetLogFile(nullptr));
     expectStatus("reopen log file", mluOpSetLogFile(log_path));
     expectStatus("empty log filename", mluOpSetLogFile(""),
@@ -143,7 +134,7 @@ struct EarlyLogger {
   }
 };
 
-// 在 main 前构造，按逆序在单例释放引用后才恢复工作线程。
+// 比引擎先构造，确保单例释放引用后才恢复工作线程。
 EarlyLogger early;
 
 struct DelayedValue {};
@@ -160,8 +151,6 @@ int main(int argc, char** argv) {
   } else if (argc != 1) {
     std::abort();
   }
-  // 固定环境：不受外部 MLUOP_LOG_* 干扰。模块阈值（gen_case）不在此用例
-  // 覆盖范围内：全局 DEBUG4 下 shouldLog(sev) 恒真，模块表不会被查询。
   if (setenv("MLUOP_LOG_ONLY_SHOW", "1", 1) != 0 ||
       setenv("MLUOP_MIN_VLOG_LEVEL", "1", 1) != 0) {
     std::abort();
@@ -169,9 +158,9 @@ int main(int argc, char** argv) {
   const int fd = mkstemp(log_path);
   if (fd == -1) std::abort();
   close(fd);
-  // 预取 future：所有 get_future 在线程启动前完成。
   early.entered_future = early.entered.get_future();
   early.resume_future = early.resume.get_future();
+  // 放行所有等级，确保退出期消息只因入口关闭而被跳过。
   mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_DEBUG4);
   mluOpSetLogFile(log_path);
   LOG_ERROR("main-log-hello");

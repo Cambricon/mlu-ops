@@ -85,7 +85,7 @@ constexpr bool severityEnabled(int severity, int max_level) {
 inline constexpr int kMaxLogLevelUnset = -1;
 inline std::atomic<int> g_max_log_level{kMaxLogLevelUnset};
 
-// 入口标志仅用于快速跳过新日志。持有引擎引用的调用可在关闭后继续写入。
+// 入口关闭后，已持有引擎引用的调用仍可完成写入。
 inline constexpr int kLogEngineAliveMagic = 1;
 inline std::atomic<int> g_log_engine_alive_flag{kLogEngineAliveMagic};
 
@@ -139,7 +139,7 @@ class LogMessage {
 // 日志引擎单例
 class LogEngine {
  public:
-  // 日志和配置调用持有强引用直到操作完成。退出清理关闭入口后返回空指针。
+  // 返回引擎的强引用，入口关闭后返回空指针。
   static std::shared_ptr<LogEngine> acquire();
 
   LogEngine(const LogEngine &) = delete;

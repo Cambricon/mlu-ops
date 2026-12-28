@@ -61,7 +61,7 @@ BEGIN_LOG_NAMESPACE
 
 namespace {
 
-// 退出期仍可能有线程正在尝试获取引擎，锁本身不能先被析构。
+// 退出期间仍可能调用 acquire()，此时锁必须可用。
 std::mutex engine_mutex;
 static_assert(std::is_trivially_destructible_v<decltype(engine_mutex)>);
 
@@ -332,7 +332,7 @@ std::shared_ptr<LogEngine> LogEngine::acquire() {
 
   static const std::shared_ptr<LogEngine> engine(
       new LogEngine, [](LogEngine* p) { delete p; });
-  // 逆序析构：先在锁内关闭入口，再释放单例引用，最后一次写入可在此后完成。
+  // stop 后构造，退出时先关闭入口，再释放单例引用。
   static StopLogAcquisition stop;
   return engine;
 }
@@ -353,7 +353,7 @@ LogEngine::LogEngine() : color_print_(getBoolEnvVar(kEnvColorPrint, true)) {
 
   // 逐 sink 设 formatter（logger_->set_formatter 会把同一实例 clone 给所有
   // sink）。
-  // 同步 sink 由本引擎持有，格式化时直接借用它，避免退出期再次获取单例。
+  // 同步格式化期间，当前写入持有引擎引用。
   console_sink->set_formatter(makeConsoleFormatter(*this));
   file_sink->set_formatter(std::make_unique<spdlog::pattern_formatter>("%v"));
 }
@@ -470,11 +470,7 @@ LogMessage::LogMessage(std::string file, int line, Severity severity)
     : file_(file), line_(line), severity_(severity) {}
 
 LogMessage::~LogMessage() {
-  // 被等级过滤的流式日志（默认等级 ERROR 下 LOG(INFO)/LOG(WARNING) 必被丢弃）
-  // 必须在 acquire() 之前返回：否则每行都要取全局 engine_mutex 并做 shared_ptr
-  // 引用计数，把无锁并行退化为全局串行（8 线程实测约 12x）。流式日志不携带
-  // module，此处只看 severity，与 Emit() 内部的 shouldLog 完全一致；提前返回
-  // 还顺带省掉 stream_.str() 的整串拷贝。
+  // 流式日志只看全局等级，提前过滤可避免获取引擎锁和复制正文。
   if (!LogEngine::shouldLog(severity_)) {
     return;
   }
