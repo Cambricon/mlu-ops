@@ -31,6 +31,7 @@
 #include <set>
 #include <string>
 #include <thread>  // NOLINT
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -60,8 +61,9 @@ void DataBlock::onlyServeAsInput() {
 void DataBlock::alsoServeAsVolatile() {  // currently only for batchnorm_forward
   GTEST_CHECK(dram_tensor_type == DramTensorType::ONLY_INPUT,
               "in hostmalloc it should be set to only_input");
-  LOG(WARNING) << "This case is probably ill-formed, make sure all outputs are "
-                  "used to compute diff.";
+  LOG_WARNING(
+      "This case is probably ill-formed, make sure all outputs are used to "
+      "compute diff.");
   dram_tensor_type = DramTensorType::BOTH_INPUT_VOLATILE;
 }
 
@@ -380,8 +382,7 @@ void Executor::setupForPerfIter(int repeat, int iter, int iter_start) {
           if (perfUseOriginData()) {
             void *src_data = getPerfSrcData(db);
             GTEST_CHECK(cnrtMemcpy(db->device_perf_ptr, src_data, db->size,
-                                   cnrtMemcpyDevToDev) ==
-                        cnrtSuccess);
+                                   cnrtMemcpyDevToDev) == cnrtSuccess);
             oss << "copy data from " << src_data;
           } else {
             oss << "random data is fed to MLU kernel, if it should be real "
@@ -409,9 +410,9 @@ void Executor::setupForPerfIter(int repeat, int iter, int iter_start) {
     // future testing
     only_first_iter_random_space = false;
     if (unlikely(only_first_iter_random_space)) {
-      LOG(WARNING) << "Random spaces are allocated for the first iteration and "
-                      "the rest iterations "
-                   << "will just reuse them.";
+      LOG_WARNING(
+          "Random spaces are allocated for the first iteration and the rest "
+          "iterations will just reuse them.");
     }
     while (attempts_remaining--) {
       VLOG(4) << "\tInput" << FIVE_EQUAL;
@@ -447,8 +448,7 @@ void Executor::setupForPerfIter(int repeat, int iter, int iter_start) {
         if (curr_attemp > 1) {
           mlu_runtime_.mmp->clearRandomSpaceBigChunk();
         } else {
-          LOG(WARNING)
-              << "Failed to find unique allocations for perf iteration";
+          LOG_WARNING("Failed to find unique allocations for perf iteration");
         }
       }
     }
@@ -529,11 +529,9 @@ std::tuple<size_t, float> Executor::callBackKernelSyncAndGetTime(
   float hwtime = 0;
   cnrtNotifier_t n_start = notifier->n_start;
   cnrtNotifier_t n_stop = notifier->n_stop;
-  GTEST_CHECK(cnrtSuccess ==
-              cnrtPlaceNotifier(n_start, exe_context_->queue));
+  GTEST_CHECK(cnrtSuccess == cnrtPlaceNotifier(n_start, exe_context_->queue));
   launch_kernel();
-  GTEST_CHECK(cnrtSuccess ==
-              cnrtPlaceNotifier(n_stop, exe_context_->queue));
+  GTEST_CHECK(cnrtSuccess == cnrtPlaceNotifier(n_stop, exe_context_->queue));
   GTEST_CHECK(cnrtSuccess == cnrtQueueSync(exe_context_->queue));
   size_t tp = MONITOR_CLOCK::now().time_since_epoch().count();
   GTEST_CHECK(cnrtSuccess == cnrtNotifierDuration(n_start, n_stop, &hwtime));
@@ -572,11 +570,12 @@ void Executor::perfRepeat() {
 
 bool Executor::checkMluMemoryLeak() {
   if (mlu_mem_status_.allocated_before != mlu_mem_status_.allocated_after) {
-    LOG(ERROR) << "Duplicated MLU Memory allocated during ::compute, which is "
-                  "illegal during perf_repeat. "
-                  "You should consider ::workspaceMalloc and ::workspaceFree, "
-                  "or setup internal state"
-               << "(case: " << eva_res_.case_path << ")";
+    LOG_ERROR(
+        "Duplicated MLU Memory allocated during ::compute, which is "
+        "illegal during perf_repeat. "
+        "You should consider ::workspaceMalloc and ::workspaceFree, "
+        "or setup internal state(case: {})",
+        eva_res_.case_path);
     return false;
   }
   return true;
@@ -825,8 +824,10 @@ bool Executor::checkAccuracyBaseline() {
       accuracy_check = checkAccuracyBaselineStrategy(case_name, search->second,
                                                      errors, threshold);
     } else {
-      LOG(INFO) << "[Accuracy Baseline:" << case_name
-                << "]:this case is new and do not have baseline data.";
+      LOG_INFO(
+          "[Accuracy Baseline:{}]:this case is new and do not have baseline "
+          "data.",
+          case_name);
     }
   }
   if (!accuracy_check) {
@@ -864,45 +865,41 @@ bool Executor::checkBaseline() {
     std::string case_name = getTestCaseName(eva_res_.case_path);
     is_get_base_data = getTxtData(case_name, &hw_time_base, &workspace_size);
     if (is_get_base_data) {
-      LOG(INFO) << "[Baseline:" << case_name
-                << "]:hardware time of baseline is " << hw_time_base
-                << " (us).";
-      LOG(INFO) << "[Baseline:" << case_name
-                << "]:workspace size of baseline is " << workspace_size
-                << " (Bytes).";
+      LOG_INFO("[Baseline:{}]:hardware time of baseline is {:.6g} (us).",
+               case_name, hw_time_base);
+      LOG_INFO("[Baseline:{}]:workspace size of baseline is {:.6g} (Bytes).",
+               case_name, workspace_size);
       eva_res_.mlu.baseline_mlu_hw_time = hw_time_base;
       eva_res_.mlu.thistime_mlu_hw_time = hw_time_mean;
     } else {  // new case
-      LOG(INFO) << "[Baseline:" << case_name
-                << "]:this case is new and do not have baseline data.";
+      LOG_INFO("[Baseline:{}]:this case is new and do not have baseline data.",
+               case_name);
     }
     if (is_get_base_data) {
       baseline_check =
           updateBaselineStrategy(hw_time_mean, scale_bound, threshold_absolute,
                                  threshold_relative, &hw_time_base);
       if (!baseline_check) {
-        LOG(ERROR) << "[Baseline:" << case_name
-                   << "]:scale_bound:" << scale_bound
-                   << " ,threshold_absolute:" << threshold_absolute
-                   << " ,threshold_relative:" << threshold_relative * 100
-                   << "%";
-        LOG(ERROR) << "[Baseline:" << case_name
-                   << "]:hardware time of baseline is " << hw_time_base
-                   << " (us).";
-        LOG(ERROR) << "[Baseline:" << case_name
-                   << "]:hardware time of this test is " << hw_time_mean
-                   << " (us).";
+        LOG_ERROR(
+            "[Baseline:{}]:scale_bound:{} ,threshold_absolute:{} "
+            ",threshold_relative:{}%",
+            case_name, scale_bound, threshold_absolute,
+            threshold_relative * 100);
+        LOG_ERROR("[Baseline:{}]:hardware time of baseline is {} (us).",
+                  case_name, hw_time_base);
+        LOG_ERROR("[Baseline:{}]:hardware time of this test is {} (us).",
+                  case_name, hw_time_mean);
         eva_res_.what.emplace_back(
             "The performance result exceed baseline threshold.");
       }
       if (!(workspace_size <= 0 && eva_res_.mlu.workspace_size <= 0) &&
           eva_res_.mlu.workspace_size > workspace_size) {
-        LOG(WARNING) << "[Baseline:" << case_name
-                     << "]:workspace size of baseline is " << workspace_size
-                     << " (Bytes).";
-        LOG(WARNING) << "[Baseline:" << case_name
-                     << "]:workspace size of this test is "
-                     << eva_res_.mlu.workspace_size << " (Bytes).";
+        LOG_WARNING(
+            "[Baseline:{}]:workspace size of baseline is {:.6g} (Bytes).",
+            case_name, workspace_size);
+        LOG_WARNING(
+            "[Baseline:{}]:workspace size of this test is {:.6g} (Bytes).",
+            case_name, eva_res_.mlu.workspace_size);
       }
     } else {  // pass when new case
       hw_time_base = hw_time_mean;
@@ -1139,7 +1136,7 @@ double Executor::getLtPeakComputeForce() {
     // BF here
   }
 
-  LOG(WARNING) << "Executor: got unsupported arch when get peak compute force.";
+  LOG_WARNING("Executor: got unsupported arch when get peak compute force.");
   return -1;
 }
 
@@ -1961,9 +1958,9 @@ void Executor::castDataOut(void *src_data, mluOpDataType_t src_dtype,
   } else if (src_dtype == MLUOP_DTYPE_INT31 && dst_dtype == MLUOP_DTYPE_FLOAT) {
     MLUOP_CHECK(mluop::castInt31ToFloat32(src_data, dst_data, count, pos));
   } else {
-    LOG(WARNING) << "Executor::castDataOut(): Cast "
-                 << mluop::getNameOfDataType(src_dtype) << " to "
-                 << mluop::getNameOfDataType(dst_dtype) << " is not supported.";
+    LOG_WARNING("Executor::castDataOut(): Cast {} to {} is not supported.",
+                mluop::getNameOfDataType(src_dtype),
+                mluop::getNameOfDataType(dst_dtype));
     GTEST_CHECK(false, "Executor: Unsupported dtype cast.");
   }
 }
@@ -1974,7 +1971,7 @@ void Executor::quantizeTensorByChannel(
   auto shape = parser_->node()->input(1).shape();
   auto layout = parser_->node()->input(1).layout();
   if (layout != mluoptest::LAYOUT_NDHWC || layout != mluoptest::LAYOUT_NHWC) {
-    LOG(ERROR) << "unsupport data layput for convolution forward";
+    LOG_ERROR("unsupport data layput for convolution forward");
     return;
   }
   int co = shape.dims(0);
@@ -2136,9 +2133,8 @@ void Executor::copyIn() {
       // runtime error )
       auto t_a = std::chrono::system_clock::now();
       // host to dev for compute
-      GTEST_CHECK(cnrtSuccess == cnrtMemcpy(db->device_origin_ptr,
-                                                 db->host_ptr, db->size,
-                                                 cnrtMemcpyHostToDev));
+      GTEST_CHECK(cnrtSuccess == cnrtMemcpy(db->device_origin_ptr, db->host_ptr,
+                                            db->size, cnrtMemcpyHostToDev));
       auto t_b = std::chrono::system_clock::now();
       auto dur =
           std::chrono::duration_cast<std::chrono::microseconds>(t_b - t_a);
@@ -2146,9 +2142,9 @@ void Executor::copyIn() {
     }
     if (needDevPerfDataSpace()) {
       VLOG(4) << "copy from device_origin_ptr to device_perf_data_ptr";
-      GTEST_CHECK(cnrtSuccess ==
-                  cnrtMemcpy(db->device_perf_data_ptr, db->device_origin_ptr,
-                             db->size, cnrtMemcpyDevToDev));
+      GTEST_CHECK(cnrtSuccess == cnrtMemcpy(db->device_perf_data_ptr,
+                                            db->device_origin_ptr, db->size,
+                                            cnrtMemcpyDevToDev));
     }
     // for debug
     if (exe_config_->dump_data) {
@@ -2202,9 +2198,8 @@ void Executor::copyOut() {
 
     // memcpy dev to host
     auto t_a = std::chrono::system_clock::now();
-    GTEST_CHECK(cnrtSuccess == cnrtMemcpy(db->host_ptr,
-                                               db->device_origin_ptr, db->size,
-                                               cnrtMemcpyDevToHost));
+    GTEST_CHECK(cnrtSuccess == cnrtMemcpy(db->host_ptr, db->device_origin_ptr,
+                                          db->size, cnrtMemcpyDevToHost));
     auto t_b = std::chrono::system_clock::now();
     auto dur = std::chrono::duration_cast<std::chrono::microseconds>(t_b - t_a);
     eva_res_.mlu.d2h_time += dur.count();
@@ -2360,8 +2355,9 @@ void Executor::jobLimitCheck() {
         cn_kernel_class = CN_KERNEL_CLASS_NONE;
         break;
       default:
-        LOG(WARNING) << "Executor: got unsupported job limit number."
-                     << " Use default CN_KERNEL_CLASS_UNION4.";
+        LOG_WARNING(
+            "Executor: got unsupported job limit number. Use default "
+            "CN_KERNEL_CLASS_UNION4.");
     }
     setJobLimitCapability(cn_kernel_class);
     job_limit = mluop::runtime::getJobLimitCapability(handle_);
@@ -2442,7 +2438,7 @@ void Executor::getPerfTestMode() {
     if (exe_config_->zero_input && !rely_real_data_ && doPerf()) {
       zero_input_ = true;
     }  // exe_config_->zero_input
-  }    // not compute_diff
+  }  // not compute_diff
   printPerfTestInfo();
 }
 

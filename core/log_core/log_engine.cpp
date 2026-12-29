@@ -228,7 +228,7 @@ std::unique_ptr<spdlog::pattern_formatter> makeConsoleFormatter() {
   formatter->set_pattern("[%Y-%m-%d %H:%M:%S.%f][%K][%c][%P][Card:%k]: %v");
 #else
   formatter->set_pattern(
-      "[%Y-%m-%d %H:%M:%S.%f][%K][%c][%P][Card:%k]: %v  [%s:%#  pid:%P]");
+      "[%Y-%m-%d %H:%M:%S.%f][%K][%c][%P][Card:%k]: %v  [%g:%#  pid:%P]");
 #endif
   return formatter;
 }

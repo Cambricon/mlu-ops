@@ -31,6 +31,7 @@
 #include <vector>
 #include <map>
 #include <mutex>  // NOLINT
+#include <string>
 
 #include "config_env.h"
 #include "cnrt.h"
@@ -51,9 +52,9 @@
 #undef DBG_LOG
 #endif
 #if MLUOP_TRACE_WITH_DLOPEN
-#define DBG_LOG VLOG(1) << "[KERNEL_HOOK_DLOPEN] "
+#define DBG_LOG(...) LOG_DEBUG1("[KERNEL_HOOK_DLOPEN] " __VA_ARGS__)
 #else
-#define DBG_LOG VLOG(8) << "[KERNEL_HOOK] "
+#define DBG_LOG(...) LOG_DEBUG4("[KERNEL_HOOK] " __VA_ARGS__)
 #endif
 
 #if MLUOP_TRACE_WITH_DLOPEN
@@ -104,11 +105,11 @@ class kernelMapping {
     int status = 0;
     char *name = abi::__cxa_demangle(symbol, NULL, NULL, &status);
     if (status != 0) {
-      LOG(ERROR) << "demangle kernel symbol failed for " << symbol
-                 << ", status is " << status;
+      LOG_ERROR("demangle kernel symbol failed for {}, status is {}", symbol,
+                status);
       instance().kernel_mapping_[key] = symbol;
     } else {
-      DBG_LOG << " add device kernel function: " << name;
+      DBG_LOG(" add device kernel function: {}", name);
       instance().kernel_mapping_[key] = name;
       free(name);
     }
@@ -148,7 +149,7 @@ static int initTracing(bool enable) {
 #if MLUOP_TRACE_WITH_DLOPEN
   DLOPEN_TRACE_LOG("initTracing");
 #else
-  DBG_LOG << "initTracing " << (int)enable;
+  DBG_LOG("initTracing {:d}", enable);
 #endif
   Config::set_event<ConfigEnvType::MLUOP_EVENT_ENABLE_KERNEL>(enable);
   if (!enable) return -1;
@@ -166,12 +167,12 @@ static int initTracing(bool enable) {
 static void logCnrtInvokeKernel(
     const struct mluOpEventParamCnrtInvokeKernel *param, void *) {
   const char *name = kernelMapping::getKernelName(param->kernel);
-  DBG_LOG << "invoking " << name;
+  DBG_LOG("invoking {}", name);
 }
 
 static void __attribute__((constructor)) _my_init() {
-  DBG_LOG << __FILE__ << " ctor";
-  if (VLOG_IS_ON(7)) {
+  DBG_LOG("{} ctor", __FILE__);
+  if (mluop::log::LogEngine::shouldLog(mluop::log::Severity::kDebug4)) {
     auto idx = mluop::pubsub::Publisher::subscribe(
         mluop::pubsub::EventType::CNRT_INVOKE_KERNEL,
         (void (*)(const void *, void *))logCnrtInvokeKernel, nullptr);
@@ -259,10 +260,10 @@ class libcnrt {
 
   template <typename RetType, typename... ArgType>
   F<RetType, ArgType...> getFuncImpl(const char fname[]) {
-    DBG_LOG << "dlsym " << fname;
+    DBG_LOG("dlsym {}", fname);
     void *symbol = dlsym(getHandle(), fname);
     if (symbol == nullptr) {
-      LOG(ERROR) << "dlsym " << fname << " failed, reason: " << dlerror();
+      LOG_ERROR("dlsym {} failed, reason: {}", fname, dlerror());
       return dispatch_failed<RetType, ArgType...>;
     }
     return (F<RetType, ArgType...>)symbol;
@@ -273,7 +274,7 @@ class libcnrt {
     if (handle == nullptr) {
       std::ostringstream err;
       err << "dlopen " << name() << " failed, reason: " << dlerror();
-      LOG(ERROR) << err.str();
+      LOG_ERROR("{}", err.str());
     }
     return handle;
   }
@@ -303,19 +304,18 @@ static cnrtRet_t __real_cnrtInvokeKernel(const void *kernel, cnrtDim3_t dim,
 #if !defined(MLUOP_EXPERIMENTAL_TRACE)
 __attribute__((weak))
 #endif
-extern void
-__real___bangRegisterFunction(void **module, const char *hostFunc,
-                              char *deviceFunc, const char *deviceName,
-                              int unionLimit, cnrtDim3_t *taskId,
-                              cnrtDim3_t *taskDim, int *wSize);
+extern void __real___bangRegisterFunction(void **module, const char *hostFunc,
+                                          char *deviceFunc,
+                                          const char *deviceName,
+                                          int unionLimit, cnrtDim3_t *taskId,
+                                          cnrtDim3_t *taskDim, int *wSize);
 
 #if !defined(MLUOP_EXPERIMENTAL_TRACE)
 __attribute__((weak))
 #endif
-extern cnrtRet_t
-__real_cnrtInvokeKernel(const void *kernel, cnrtDim3_t dim,
-                        cnrtFunctionType_t ktype, void **args, size_t reserved,
-                        cnrtQueue_t queue);
+extern cnrtRet_t __real_cnrtInvokeKernel(const void *kernel, cnrtDim3_t dim,
+                                         cnrtFunctionType_t ktype, void **args,
+                                         size_t reserved, cnrtQueue_t queue);
 #endif  // MLUOP_TRACE_WITH_DLOPEN
 
 void WRAP_FUNC(__bangRegisterFunction)(void **module, const char *hostFunc,
@@ -323,7 +323,7 @@ void WRAP_FUNC(__bangRegisterFunction)(void **module, const char *hostFunc,
                                        int unionLimit, cnrtDim3_t *taskId,
                                        cnrtDim3_t *taskDim, int *wSize) {
 #if MLUOP_TRACE_WITH_DLOPEN
-  DBG_LOG << __func__ << ": " << deviceName;
+  DBG_LOG("{}: {}", __func__, deviceName ? deviceName : "");
 #endif
   // this function is invoked before global static data initialization and .ctor
   static bool flag_hook = load_config_from_env_kernel_tracing();
@@ -346,7 +346,7 @@ cnrtRet_t WRAP_FUNC(cnrtInvokeKernel)(const void *kernel, cnrtDim3_t dim,
   // TODO(NONE): add flag to disable event publish (like cnpapi's enable
   // callback)
 #if MLUOP_TRACE_WITH_DLOPEN
-  DBG_LOG << __func__ << ": " << kernelMapping::getKernelName(kernel);
+  DBG_LOG("{}: {}", __func__, kernelMapping::getKernelName(kernel));
 #endif
   if (Config::get_event<ConfigEnvType::MLUOP_EVENT_ENABLE_KERNEL>()) {
     mluOpEventParamCnrtInvokeKernel params{kernel, dim, ktype, args};

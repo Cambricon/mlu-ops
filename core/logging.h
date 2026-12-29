@@ -25,6 +25,7 @@
 #define CORE_LOGGING_H_
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -70,6 +71,16 @@
 #define LOG_WARNING(...) MLUOP_LOG_FMT(kWarning, __VA_ARGS__)
 #define LOG_APICALL(...) MLUOP_LOG_FMT(kCnpapi, __VA_ARGS__)
 #define LOG_ERROR(...) LOG_CORE_ERROR_FMT(__VA_ARGS__)
+
+#define MLUOP_WARN_DEPRECATED_API_ONCE(old_api, replacement)               \
+  do {                                                                     \
+    static std::atomic_flag warned = ATOMIC_FLAG_INIT;                     \
+    if (!warned.test_and_set(std::memory_order_relaxed)) {                 \
+      LOG_WARNING("[{}] is deprecated and will be removed in the future "  \
+                  "release, please use [{}] instead.",                     \
+                  #old_api, #replacement);                                 \
+    }                                                                      \
+  } while (0)
 
 #define TOKENPASTE(x, y, z) x##y##z
 #define TOKENPASTE2(x, y, z) TOKENPASTE(x, y, z)

@@ -180,8 +180,9 @@ void Evaluator::computeDiff(void *baseline_result, void *mlu_result,
                             const mluOpDataType_t dtype) {
   if (0 == criterions.size()) {
     criterion_matching_ = false;
-    LOG(ERROR) << "Error func in mluop_gtest and pb/pt may mismatch,"
-               << " now no error func is used, please check.";
+    LOG_ERROR(
+        "Error func in mluop_gtest and pb/pt may mismatch,"
+        " now no error func is used, please check.");
   }
   init(baseline_result, mlu_result, count, criterions, name, dtype);
   selectFuncPtr();
@@ -197,9 +198,9 @@ bool Evaluator::isPassed() {
     return false;
   }
   if (error_vec_.empty()) {
-    LOG(WARNING)
-        << "The result error is empty, it means output shape is 0 in pb, "
-           "and skip compute result error.";
+    LOG_WARNING(
+        "The result error is empty, it means output shape is 0 in pb, and skip "
+        "compute result error.");
   }
   for (size_t i = 0; i < error_vec_.size(); ++i) {
     if (error_vec_[i].criterion.enable == false) {

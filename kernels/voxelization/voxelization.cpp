@@ -64,8 +64,9 @@ mluOpStatus_t voxelizationParamCheck(
     const mluOpTensorDescriptor_t voxel_num_desc, bool *is_zero_element) {
   // check arch
   if (handle->arch < MLUOP_MLU370) {
-    LOG(ERROR) << "[mluOpVoxelization] The operator only support architecture "
-                  "which is greater than or equal to 372.";
+    LOG_ERROR(
+        "[mluOpVoxelization] The operator only support architecture "
+        "which is greater than or equal to 372.");
     return MLUOP_STATUS_ARCH_MISMATCH;
   }
 
@@ -151,8 +152,9 @@ mluOpStatus_t voxelizationParamCheck(
         coors_element_num >= LARGE_TENSOR_NUM ||
         num_points_per_voxel_element_num >= LARGE_TENSOR_NUM ||
         voxel_num_element_num >= LARGE_TENSOR_NUM) {
-      LOG(ERROR) << "[mluOpVoxelization] Overflow max tensor num."
-                 << "Currently, MLU-OPS supports tensor num smaller than 2^31.";
+      LOG_ERROR(
+          "[mluOpVoxelization] Overflow max tensor num."
+          "Currently, MLU-OPS supports tensor num smaller than 2^31.");
       return MLUOP_STATUS_NOT_SUPPORTED;
     }
 
@@ -160,8 +162,7 @@ mluOpStatus_t voxelizationParamCheck(
     *is_zero_element = false;
     if (points_element_num == 0 || voxel_size_element_num == 0 ||
         coors_range_element_num == 0) {
-      LOG(ERROR)
-          << "[mluOpVoxelization] Check failed: Input zero element tensor.";
+      LOG_ERROR("[mluOpVoxelization] Check failed: Input zero element tensor.");
       return MLUOP_STATUS_BAD_PARAM;
     }
 
@@ -169,8 +170,8 @@ mluOpStatus_t voxelizationParamCheck(
       *is_zero_element = true;
     }
   } else {
-    VLOG(5) << "[mluOpVoxelization] Currently, Non-deterministic mode not "
-               "supported.";
+    LOG_DEBUG3(
+        "[mluOpVoxelization] Currently, Non-deterministic mode not supported.");
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -209,7 +210,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetVoxelizationWorkspaceSize(
   }
 
   if (is_zero_element == true) {
-    VLOG(5) << "[mluOpVoxelization] Skip output zero element tensor.";
+    LOG_DEBUG3("[mluOpVoxelization] Skip output zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -262,7 +263,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpVoxelization(
   }
 
   if (is_zero_element == true) {
-    VLOG(5) << "[mluOpVoxelization] Skip output zero element tensor.";
+    LOG_DEBUG3("[mluOpVoxelization] Skip output zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -330,13 +331,13 @@ mluOpStatus_t MLUOP_WIN_API mluOpVoxelization(
     DESTROY_CNNL_HANDLE(cnnl_handle);
   }
 
-  VLOG(5) << "Launch Kernel KernelDynamicVoxelize.";
+  LOG_DEBUG3("Launch Kernel KernelDynamicVoxelize.");
   CHECK_RETURN(
       "[DynamicVoxelize]",
       KernelDynamicVoxelize(k_dim, k_type, handle->queue, points, voxel_size,
                             coors_range, temp_coors, num_points, num_features));
 
-  VLOG(5) << "Launch Kernel KernelPoint2Voxel.";
+  LOG_DEBUG3("Launch Kernel KernelPoint2Voxel.");
   CHECK_RETURN("[Point2Voxel]",
                KernelPoint2Voxel(k_dim, k_type, handle->queue, temp_coors,
                                  point_to_pointidx, point_to_voxelidx,
@@ -347,7 +348,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpVoxelization(
   policyFuncCalcPointsPerVoxel(handle, num_points, &k_dim_calc_points_per_voxel,
                                &k_type_calc_points_per_voxel);
 
-  VLOG(5) << "Launch Kernel KernelCalcPointsPerVoxel.";
+  LOG_DEBUG3("Launch Kernel KernelCalcPointsPerVoxel.");
   CHECK_RETURN(
       "[CalcPointsPerVoxel]",
       KernelCalcPointsPerVoxel(
@@ -355,7 +356,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpVoxelization(
           handle->queue, point_to_pointidx, point_to_voxelidx, coor_to_voxelidx,
           num_points_per_voxel, voxel_num, max_voxels, num_points));
 
-  VLOG(5) << "Launch Kernel KernelAssignVoxelsCoors.";
+  LOG_DEBUG3("Launch Kernel KernelAssignVoxelsCoors.");
   CHECK_RETURN(
       "[AssignVoxelsCoors]",
       KernelAssignVoxelsCoors(k_dim, k_type, handle->queue, points, temp_coors,

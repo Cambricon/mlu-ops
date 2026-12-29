@@ -69,9 +69,9 @@ void TestSuite::SetUpTestCase() {
   ecfg_->enable_const_dram = global_var.enable_const_dram_;
   ecfg_->auto_tuning = global_var.auto_tuning_;
   if (ecfg_->mlu_only) {
-    LOG(WARNING) << "MLUOPGTEST: MLU-ONLY mode, skip computing cpu result (or "
-                    "reading from *pb) and "
-                    "computing diff.";
+    LOG_WARNING(
+        "MLUOPGTEST: MLU-ONLY mode, skip computing cpu result (or reading from "
+        "*pb) and computing diff.");
   }
 
   // exe context

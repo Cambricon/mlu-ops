@@ -128,7 +128,8 @@ static mluOpStatus_t activeRotatedFilterForwardParamCheck(
   // check element num zero
   if (input_element_num == 0 || indices_element_num == 0 ||
       output_element_num == 0) {
-    VLOG(5) << "[mluOpActiveRotatedFilterForward] Zero element tensor failure.";
+    LOG_DEBUG3(
+        "[mluOpActiveRotatedFilterForward] Zero element tensor failure.");
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -190,9 +191,10 @@ mluOpStatus_t MLUOP_WIN_API mluOpActiveRotatedFilterForward(
       static_cast<KernelClass>(mluop::runtime::getJobLimitCapability(handle));
   k_type = mluop::runtime::castCnKernelClassToCnrtFuncType(job_type);
 
-  VLOG(5) << "Launch Kernel KernelActiveRotatedFilterForward<<<Union"
-          << k_type / CORE_DIM << ", " << k_dims.x << ", " << k_dims.y << ", "
-          << k_dims.z << ">>>.";
+  LOG_DEBUG3(
+      "Launch Kernel KernelActiveRotatedFilterForward<<<Union{}, {}, {}, "
+      "{}>>>.",
+      k_type / CORE_DIM, k_dims.x, k_dims.y, k_dims.z);
   CHECK_RETURN("[mluOpActiveRotatedFilterForward]",
                KernelActiveRotatedFilterForward(
                    k_dims, k_type, handle->queue, input_dtype, output_planes,

@@ -72,8 +72,9 @@ Publisher::~Publisher() {
   }
   ReadLock lock(instance().mtx_pubsub_);
   if (instance().ugly_key_store_.size()) {
-    LOG(WARNING) << "forgot unsubscribe mluOp event or unsubscribe will be "
-                    "called after this destructor";
+    LOG_WARNING(
+        "forgot unsubscribe mluOp event or unsubscribe will be called after "
+        "this destructor");
   }
   Publisher::delete_flag = true;
 }

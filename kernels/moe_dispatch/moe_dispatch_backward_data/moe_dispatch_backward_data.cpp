@@ -63,8 +63,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMoeDispatchBackwardData(
   PARAM_CHECK(API, handle != NULL);
   // check arch
   if (handle->arch < MLUOP_MLU370) {
-    LOG(ERROR) << API
-               << "The operator does not match the current architecture.";
+    LOG_ERROR("{}The operator does not match the current architecture.", API);
     return MLUOP_STATUS_ARCH_MISMATCH;
   }
   PARAM_CHECK(API, gates_desc != NULL);
@@ -141,7 +140,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpMoeDispatchBackwardData(
 
   // check zero element
   if (samples == 0 || hidden == 0) {
-    VLOG(5) << API << "Skip zero element tensor.";
+    LOG_DEBUG3("{} Skip zero element tensor.", API);
     return MLUOP_STATUS_SUCCESS;
   } else {
     // Initialize output space
@@ -155,12 +154,12 @@ mluOpStatus_t MLUOP_WIN_API mluOpMoeDispatchBackwardData(
                           grad_input));
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
     DESTROY_CNNL_HANDLE(cnnl_handle);
-    VLOG(5) << API << "Initialize output tensor done.";
+    LOG_DEBUG3("{} Initialize output tensor done.", API);
   }
 
   // check zero element
   if (capacity == 0 || num_experts == 0) {
-    VLOG(5) << API << "Skip zero element tensor.";
+    LOG_DEBUG3("{} Skip zero element tensor.", API);
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -171,11 +170,10 @@ mluOpStatus_t MLUOP_WIN_API mluOpMoeDispatchBackwardData(
   PARAM_CHECK(API, dispatch != NULL);
   PARAM_CHECK(API, grad_input != NULL);
 
-  VLOG(5) << API << "input data shape: "
-          << "samples = " << samples << ", "
-          << "capacity = " << capacity << ", "
-          << "hidden = " << hidden << ", "
-          << "num_experts = " << num_experts;
+  LOG_DEBUG3(
+      "{} input data shape: samples = {}, capacity = {}, hidden = {}, "
+      "num_experts = {}",
+      API, samples, capacity, hidden, num_experts);
 
   // generate prototxt start!
   if (MLUOP_GEN_CASE_ON_NEW) {
@@ -205,29 +203,30 @@ mluOpStatus_t MLUOP_WIN_API mluOpMoeDispatchBackwardData(
 
   int core_num_per_cluster =
       mluop::runtime::getCoreNumOfEachUnionCapability(handle);
-  VLOG(5) << API << "Launch Kernel <<<Union" << k_type / core_num_per_cluster
-          << ", " << k_dim.x << ", " << k_dim.y << ", " << k_dim.z << ">>>"
-          << "core num per cluster: " << core_num_per_cluster;
+  LOG_DEBUG3(
+      "{} Launch Kernel <<<Union{}, {}, {}, {}>>> core num per cluster: {}",
+      API, k_type / core_num_per_cluster, k_dim.x, k_dim.y, k_dim.z,
+      core_num_per_cluster);
 
   mluOpDataType_t data_type = grad_input_desc->getDtype();
   uint32_t taskNum = k_dim.x * k_dim.y * k_dim.z;
 
   if (samples <= taskNum) {
-    VLOG(5) << API << "Launch Kernel KernelMoeDispatchBwdData1().";
+    LOG_DEBUG3("{} Launch Kernel KernelMoeDispatchBwdData1().", API);
     CHECK_RETURN(
         "[mluOpMoeDispatchBackwardData1]",
         KernelMoeDispatchBwdData1(k_dim, k_type, handle->queue, data_type,
                                   gates, indices, locations, dispatch, samples,
                                   capacity, hidden, num_experts, grad_input));
-    VLOG(5) << API << "Finish Kernel KernelMoeDispatchBwdData1.";
+    LOG_DEBUG3("{} Finish Kernel KernelMoeDispatchBwdData1.", API);
   } else {
-    VLOG(5) << API << "Launch Kernel KernelMoeDispatchBwdData2().";
+    LOG_DEBUG3("{} Launch Kernel KernelMoeDispatchBwdData2().", API);
     CHECK_RETURN(
         "[mluOpMoeDispatchBackwardData2]",
         KernelMoeDispatchBwdData2(k_dim, k_type, handle->queue, data_type,
                                   gates, indices, locations, dispatch, samples,
                                   capacity, hidden, num_experts, grad_input));
-    VLOG(5) << API << "Finish Kernel KernelMoeDispatchBwdData2.";
+    LOG_DEBUG3("{} Finish Kernel KernelMoeDispatchBwdData2.", API);
   }
 
   GEN_CASE_END();

@@ -55,8 +55,10 @@ static mluOpStatus_t diffIouRotatedSortVerticesForwardParamCheck(
   PARAM_CHECK(op_name, handle != NULL);
   // platform check
   if (handle->arch < MLUOP_MLU370) {
-    LOG(ERROR) << op_name << "Only mlu300 and above devices are supported. "
-               << "Please check the device version!";
+    LOG_ERROR(
+        "{}Only mlu300 and above devices are supported. "
+        "Please check the device version!",
+        op_name);
     return MLUOP_STATUS_ARCH_MISMATCH;
   }
 
@@ -180,8 +182,8 @@ mluOpStatus_t MLUOP_WIN_API mluOpDiffIouRotatedSortVerticesForward(
 
   // check zero element
   if (zero_element == true) {
-    VLOG(5)
-        << "[mluOpDiffIouRotatedSortVerticesForward] Skip zero element tensor.";
+    LOG_DEBUG3(
+        "[mluOpDiffIouRotatedSortVerticesForward] Skip zero element tensor.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -203,14 +205,15 @@ mluOpStatus_t MLUOP_WIN_API mluOpDiffIouRotatedSortVerticesForward(
   cnrtDim3_t k_dim;
   cnrtFunctionType_t k_type;
   policyFunc(handle, bn_num, &k_dim, &k_type);
-  VLOG(5) << "Launch Kernel mluOpDiffIouRotatedSortVerticesForward<<<Union"
-          << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << ">>>";
+  LOG_DEBUG3(
+      "Launch Kernel mluOpDiffIouRotatedSortVerticesForward<<<Union{}, {}, {}, "
+      "{}>>>",
+      k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN("[mluOpDiffIouRotatedSortVerticesForward]",
                KernelDiffIouRotatedSortVerticesForward(
                    k_dim, k_type, handle->queue, vertices, mask, num_valid, idx,
                    dim_b, dim_n, dim_m));
-  VLOG(5) << "Kernel KernelDiffIouRotatedSortVerticesForward.";
+  LOG_DEBUG3("Kernel KernelDiffIouRotatedSortVerticesForward.");
 
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;

@@ -97,9 +97,10 @@ mluOpStatus_t makeFFT1dPolicy(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan) {
   switch (fft_plan->fft_strategy) {
     case CNFFT_FUNC_MATMUL: {
       if (n > FFT_L_LIMIT_MATMUL) {
-        LOG(ERROR)
-            << "[mluOpMakeFFTPlanMany]: FFT1d CNFFT_FUNC_MATMUL length > "
-            << FFT_L_LIMIT_MATMUL << " is not supported currently.";
+        LOG_ERROR(
+            "[mluOpMakeFFTPlanMany]: FFT1d CNFFT_FUNC_MATMUL length > "
+            "{} is not supported currently.",
+            FFT_L_LIMIT_MATMUL);
         return MLUOP_STATUS_NOT_SUPPORTED;
       }
 
@@ -239,17 +240,18 @@ mluOpStatus_t makeFFT1dPolicy(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan) {
       // internal_workspace
       fft_plan->workspace_size +=
           fft_plan->matmul_addrs.internal_workspace_size;
-      VLOG(5) << "internal workspace size: "
-              << fft_plan->matmul_addrs.internal_workspace_size;
-      VLOG(5) << "total workspace size: " << fft_plan->workspace_size;
+      LOG_DEBUG3("internal workspace size: {}",
+                 fft_plan->matmul_addrs.internal_workspace_size);
+      LOG_DEBUG3("total workspace size: {}", fft_plan->workspace_size);
     }; break;
     case CNFFT_FUNC_COOLEY_TUKEY:
     case CNFFT_FUNC_STOCKHAM: {
       int L = fft_plan->L;
       int m = (1 << fft_plan->m);
       if (L > FFT_L_LIMIT) {
-        LOG(ERROR) << "[mluOpMakeFFTPlanMany]: FFT1d CNFFT_FUNC_COOLEY_TUKEY "
-                   << "n = L * 2^m and L > 4096 is not supported currently.";
+        LOG_ERROR(
+            "[mluOpMakeFFTPlanMany]: FFT1d CNFFT_FUNC_COOLEY_TUKEY "
+            "n = L * 2^m and L > 4096 is not supported currently.");
         return MLUOP_STATUS_NOT_SUPPORTED;
       }
 
@@ -412,9 +414,9 @@ mluOpStatus_t makeFFT1dPolicy(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan) {
       // internal_workspace
       fft_plan->workspace_size +=
           fft_plan->matmul_addrs.internal_workspace_size;
-      VLOG(5) << "internal workspace size: "
-              << fft_plan->matmul_addrs.internal_workspace_size;
-      VLOG(5) << "total workspace size: " << fft_plan->workspace_size;
+      LOG_DEBUG3("internal workspace size: {}",
+                 fft_plan->matmul_addrs.internal_workspace_size);
+      LOG_DEBUG3("total workspace size: {}", fft_plan->workspace_size);
     }; break;
     default: {
       status = MLUOP_STATUS_NOT_SUPPORTED;
@@ -602,7 +604,7 @@ mluOpStatus_t setFFT2dReserveArea(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
       CPX_TYPE_SIZE = 4 * 2;
     }; break;
     default: {
-      LOG(ERROR) << make_plan_api << ": invalid 2d fft type.";
+      LOG_ERROR("{}: invalid 2d fft type.", make_plan_api);
       status = MLUOP_STATUS_NOT_SUPPORTED;
       return status;
     }
@@ -612,7 +614,7 @@ mluOpStatus_t setFFT2dReserveArea(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
   int n1_ori = fft_plan->n[1];
 
   if (fft_plan->fft_strategy == CNFFT_FUNC_TWO_LEVEL_STOCKHAM) {
-    VLOG(5) << "start CNFFT_FUNC_TWO_LEVEL_STOCKHAM";
+    LOG_DEBUG3("start CNFFT_FUNC_TWO_LEVEL_STOCKHAM");
     if (fft_plan->bluestein_2d_column) {
       n0_ori = fft_plan->PAD_N0;
     }
@@ -838,7 +840,7 @@ mluOpStatus_t setFFT2dReserveArea(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
                                    handle->queue, cnrtMemcpyHostToDev));
       }; break;
       default: {
-        LOG(ERROR) << make_plan_api << ": invalid 2d fft type.";
+        LOG_ERROR("{}: invalid 2d fft type.", make_plan_api);
         status = MLUOP_STATUS_NOT_SUPPORTED;
         return status;
       }
@@ -851,7 +853,7 @@ static void configureFFT1dMatmulWorkspaceAddrs(mluOpHandle_t handle,
                                                mluOpFFTPlan_t fft_plan,
                                                void *input, void *workspace,
                                                void *output) {
-  VLOG(5) << "Into configure FFT1d Matmul Workspace Addrs";
+  LOG_DEBUG3("Into configure FFT1d Matmul Workspace Addrs");
   size_t workspace_cur_offset = 0;
   size_t workspace_cur_offset_to_end = 0;
   size_t workspace_total_size = fft_plan->workspace_size;
@@ -968,7 +970,7 @@ static void configureFFT1dMatmulWorkspaceAddrs(mluOpHandle_t handle,
 static void configureFFT1dWorkspaceAddrs(mluOpHandle_t handle,
                                          mluOpFFTPlan_t fft_plan, void *input,
                                          void *workspace, void *output) {
-  VLOG(5) << "Into configure FFT1d Workspace Addrs";
+  LOG_DEBUG3("Into configure FFT1d Workspace Addrs");
   const std::string make_plan_api = "[configureFFT1dWorkspaceAddrs]";
   size_t workspace_size = 0;
   size_t reservespace_size = 0;
@@ -1119,11 +1121,11 @@ static mluOpStatus_t makeFFT1dContiguousInput(mluOpHandle_t handle,
                                               mluOpFFTPlan_t fft_plan,
                                               const void *input) {
   std::string api = "[mluOpExecFFT]";
-  VLOG(5) << "into makeFFT1dContiguousInput";
+  LOG_DEBUG3("into makeFFT1dContiguousInput");
   auto status = MLUOP_STATUS_SUCCESS;
   if (fft_plan->prime && !fft_plan->bluestein_fft) {
     if (!fft_plan->is_input_contiguous) {
-      VLOG(5) << "launch mluOpContiguous for fft1d input";
+      LOG_DEBUG3("launch mluOpContiguous for fft1d input");
       mluOpTensorDescriptor_t input_desc;
       status = mluOpCreateTensorDescriptor(&input_desc);
       CHECK_RETURN(api, status);
@@ -1148,7 +1150,7 @@ static mluOpStatus_t makeFFT1dContiguousInput(mluOpHandle_t handle,
     if (!(fft_plan->is_input_contiguous &&
           fft_plan->inembed[0] <= fft_plan->n[0]) &&
         !(fft_plan->is_batch_contiguous && !fft_plan->bluestein_fft)) {
-      VLOG(5) << "launch mluOpContiguous for fft1d input";
+      LOG_DEBUG3("launch mluOpContiguous for fft1d input");
       mluOpTensorDescriptor_t input_desc;
       status = mluOpCreateTensorDescriptor(&input_desc);
       CHECK_RETURN(api, status);
@@ -1180,11 +1182,11 @@ static mluOpStatus_t makeFFT2dContiguousInput(mluOpHandle_t handle,
                                               const void *input,
                                               void *input_contiguous) {
   std::string api = "[mluOpExecFFT]";
-  VLOG(5) << "into makeFFT2dContiguousInput";
+  LOG_DEBUG3("into makeFFT2dContiguousInput");
   auto status = MLUOP_STATUS_SUCCESS;
   if (!fft_plan->is_input_contiguous || fft_plan->inembed[0] > fft_plan->n[0] ||
       fft_plan->inembed[1] > fft_plan->n[1]) {
-    VLOG(5) << "launch mluOpContiguous for fft2d input";
+    LOG_DEBUG3("launch mluOpContiguous for fft2d input");
     mluOpTensorDescriptor_t input_desc;
     status = mluOpCreateTensorDescriptor(&input_desc);
     CHECK_RETURN(api, status);
@@ -1217,7 +1219,7 @@ static mluOpStatus_t makeFFT2dContiguousInput(mluOpHandle_t handle,
 static mluOpStatus_t padFFT1dContiguousInput(mluOpHandle_t handle,
                                              mluOpFFTPlan_t fft_plan) {
   std::string api = "[mluOpExecFFT]";
-  VLOG(5) << "into padFFT1dContiguousInput";
+  LOG_DEBUG3("into padFFT1dContiguousInput");
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
 
   mluOpDataType_t in_c_dtype = fft_plan->input_dtype;
@@ -1228,7 +1230,7 @@ static mluOpStatus_t padFFT1dContiguousInput(mluOpHandle_t handle,
   int n = fft_plan->n[0];
   bool need_pad = (fft_plan->inembed[0] != n);
   if (need_pad) {
-    VLOG(5) << "launch cnnlOpPad for input pad";
+    LOG_DEBUG3("launch cnnlOpPad for input pad");
     mluOpTensorDescriptor_t input_desc, padded_input_desc;
     status = mluOpCreateTensorDescriptor(&input_desc);
     CHECK_RETURN(api, status);
@@ -1270,7 +1272,7 @@ static mluOpStatus_t padFFT1dContiguousInput(mluOpHandle_t handle,
     status = mluOpDestroyTensorDescriptor(padded_input_desc);
     CHECK_RETURN(api, status);
     // destroy cnnl descriptor
-    VLOG(5) << "c2cfft cnnlOpPad end";
+    LOG_DEBUG3("c2cfft cnnlOpPad end");
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_input_desc);
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_padded_input_desc);
 
@@ -1284,7 +1286,7 @@ static mluOpStatus_t padFFT1dContiguousInput(mluOpHandle_t handle,
 static mluOpStatus_t padFFT2dContiguousInput(mluOpHandle_t handle,
                                              mluOpFFTPlan_t fft_plan) {
   std::string api = "[mluOpExecFFT]";
-  VLOG(5) << "into padFFT1dContiguousInput";
+  LOG_DEBUG3("into padFFT1dContiguousInput");
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
 
   mluOpDataType_t in_c_dtype = fft_plan->input_dtype;
@@ -1296,7 +1298,7 @@ static mluOpStatus_t padFFT2dContiguousInput(mluOpHandle_t handle,
   int n1 = fft_plan->n[1];
   bool need_pad = (fft_plan->inembed[0] != n0 || fft_plan->inembed[1] != n1);
   if (need_pad) {
-    VLOG(5) << "launch cnnlOpPad for input pad";
+    LOG_DEBUG3("launch cnnlOpPad for input pad");
     mluOpTensorDescriptor_t input_desc, padded_input_desc;
     status = mluOpCreateTensorDescriptor(&input_desc);
     CHECK_RETURN(api, status);
@@ -1346,7 +1348,7 @@ static mluOpStatus_t padFFT2dContiguousInput(mluOpHandle_t handle,
     status = mluOpDestroyTensorDescriptor(padded_input_desc);
     CHECK_RETURN(api, status);
     // destroy cnnl descriptor
-    VLOG(5) << "c2cfft cnnlOpPad end";
+    LOG_DEBUG3("c2cfft cnnlOpPad end");
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_input_desc);
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_padded_input_desc);
 
@@ -1388,7 +1390,7 @@ static mluOpStatus_t padFFT2dContiguousInput(mluOpHandle_t handle,
 static mluOpStatus_t transposeFFT1dPaddedInput(mluOpHandle_t handle,
                                                mluOpFFTPlan_t fft_plan) {
   std::string api = "[mluOpExecFFT]";
-  VLOG(5) << "into transposeFFT1dPaddedInput";
+  LOG_DEBUG3("into transposeFFT1dPaddedInput");
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
 
   mluOpDataType_t in_c_dtype = fft_plan->input_dtype;
@@ -1400,7 +1402,7 @@ static mluOpStatus_t transposeFFT1dPaddedInput(mluOpHandle_t handle,
 
   if (fft_plan->fft_strategy == CNFFT_FUNC_MATMUL) {
     // transpose: batch * n * 2 --> 2 * batch * n
-    VLOG(5) << "launch mluOpTranspose for input CNFFT_FUNC_MATMUL";
+    LOG_DEBUG3("launch mluOpTranspose for input CNFFT_FUNC_MATMUL");
     int padded_input_num = batch * n;
     const int trans_dim_num = 2;
     int64_t trans_input_dims[trans_dim_num] = {padded_input_num, COMPLEX};
@@ -1415,7 +1417,7 @@ static mluOpStatus_t transposeFFT1dPaddedInput(mluOpHandle_t handle,
                      fft_plan->matmul_addrs.internal_workspace_size, api);
     CHECK_RETURN(api, status);
   } else if (fft_plan->fft_strategy == CNFFT_FUNC_COOLEY_TUKEY) {
-    VLOG(5) << "launch mluOpTranspose for input CNFFT_FUNC_COOLEY_TUKEY";
+    LOG_DEBUG3("launch mluOpTranspose for input CNFFT_FUNC_COOLEY_TUKEY");
     int L = fft_plan->L;
     int m = (1 << fft_plan->m);
 
@@ -1488,7 +1490,7 @@ static mluOpStatus_t computeFFT1dMatmulResult(mluOpHandle_t handle,
                        : fft_plan->matmul_addrs.ifft_dft_im_matrix_addr;
 
   if (fft_plan->fft_strategy == CNFFT_FUNC_MATMUL) {
-    VLOG(5) << "into computeFFT1dMatmulResult CNFFT_FUNC_MATMUL";
+    LOG_DEBUG3("into computeFFT1dMatmulResult CNFFT_FUNC_MATMUL");
     // input real matmul dft real
     status = fftMatMul(
         handle, batch, n, n, fft_plan->matmul_addrs.input_re_addr,
@@ -1622,7 +1624,7 @@ mluOpStatus_t mergeFFT1dOutput(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
   std::string api = "[mluOpExecFFT]";
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
   if (fft_plan->fft_strategy == CNFFT_FUNC_COOLEY_TUKEY) {
-    VLOG(5) << "launch merge fft1d output";
+    LOG_DEBUG3("launch merge fft1d output");
     // TODO(niyuming) luanch merge kernel
     int core_num = handle->core_num_per_cluster;
     cnrtFunctionType_t k_type = cnrtFuncTypeUnion1;
@@ -1653,7 +1655,7 @@ mluOpStatus_t mergeFFT1dOutput(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
     kernelFFTCooleyTukey(k_dim, k_type, handle->queue, fft_plan, direction,
                          FFT_IFFT);
   } else if (fft_plan->fft_strategy == CNFFT_FUNC_STOCKHAM) {
-    VLOG(5) << "launch mrege rfft1d output";
+    LOG_DEBUG3("launch mrege rfft1d output");
     cnrtDim3_t k_dim;
     cnrtFunctionType_t k_type;
     policyFunc(handle, &k_dim, &k_type);
@@ -1670,11 +1672,11 @@ mluOpStatus_t mergeFFT1dOutput(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
 static mluOpStatus_t transposeFFT1dOutput(mluOpHandle_t handle,
                                           mluOpFFTPlan_t fft_plan) {
   std::string api = "[mluOpExecFFT]";
-  VLOG(5) << "into transposeFFT1dOutput";
+  LOG_DEBUG3("into transposeFFT1dOutput");
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
 
   if (fft_plan->fft_strategy == CNFFT_FUNC_MATMUL) {
-    VLOG(5) << "launch mluOpTranspose";
+    LOG_DEBUG3("launch mluOpTranspose");
     mluOpDataType_t in_c_dtype = fft_plan->input_dtype;
     mluOpDataType_t in_r_dtype = (in_c_dtype == MLUOP_DTYPE_COMPLEX_HALF)
                                      ? MLUOP_DTYPE_HALF
@@ -1703,13 +1705,13 @@ static mluOpStatus_t makeFFT1dContiguousOutput(mluOpHandle_t handle,
                                                mluOpFFTPlan_t fft_plan,
                                                void *output) {
   std::string api = "[mluOpExecFFT]";
-  VLOG(5) << "into makeFFT1dContiguousOutput";
+  LOG_DEBUG3("into makeFFT1dContiguousOutput");
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
 
   if (!fft_plan->is_output_contiguous &&
       (fft_plan->prime ||
        !(fft_plan->is_batch_contiguous && !fft_plan->bluestein_fft))) {
-    VLOG(5) << "launch copy with stride";
+    LOG_DEBUG3("launch copy with stride");
     mluOpDataType_t out_c_dtype = fft_plan->output_dtype;
     // create tensor desc
     mluOpTensorDescriptor_t copy_src_desc, copy_dst_desc;
@@ -1761,10 +1763,10 @@ static mluOpStatus_t makeFFT2dContiguousOutput(mluOpHandle_t handle,
                                                void *output,
                                                void *output_contiguous) {
   std::string api = "[mluOpExecFFT]";
-  VLOG(5) << "into makeFFT2dContiguousOutput";
+  LOG_DEBUG3("into makeFFT2dContiguousOutput");
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
   if (!fft_plan->is_output_contiguous) {
-    VLOG(5) << "launch copy with stride";
+    LOG_DEBUG3("launch copy with stride");
     mluOpDataType_t out_c_dtype = fft_plan->output_dtype;
     // create tensor desc
     mluOpTensorDescriptor_t copy_src_desc, copy_dst_desc;
@@ -1815,7 +1817,7 @@ mluOpStatus_t execFFTc2c1d(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
                            const float scale_factor, const int direction) {
   std::string api = "[execFFTc2c1d]";
 
-  VLOG(5) << "launch c2c fft1d";
+  LOG_DEBUG3("launch c2c fft1d");
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
 
   cnrtDim3_t k_dim;
@@ -1961,8 +1963,8 @@ mluOpStatus_t kernelFFT2dBluesteinRow(mluOpHandle_t handle, cnrtDim3_t k_dim,
   CHECK_RETURN(api, kernelFFT2dButterflyRow(k_dim, k_type, handle->queue,
                                             fft_plan, FFT_BACKWARD, FFT_IFFT));
   // step8
-  policyMatrixDotVectorFunc(handle, &k_dim_2, &k_type_2, orig_n1, 1,
-                            row_major, &large_col);
+  policyMatrixDotVectorFunc(handle, &k_dim_2, &k_type_2, orig_n1, 1, row_major,
+                            &large_col);
   CHECK_RETURN(
       api, KernelComplexMatrixDotVector(
                k_dim_2, k_type_2, handle->queue, fft_plan->bluestein_chirpz_row,
@@ -2040,7 +2042,7 @@ mluOpStatus_t execFFTc2c2d(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
                            const float scale_factor, const int direction) {
   std::string api = "[execFFTc2c2d]";
 
-  VLOG(5) << "launch c2c fft2d";
+  LOG_DEBUG3("launch c2c fft2d");
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
   if (fft_plan->fft_strategy == CNFFT_FUNC_TWO_LEVEL_STOCKHAM) {
     cnrtDim3_t k_dim;
@@ -2061,8 +2063,8 @@ mluOpStatus_t execFFTc2c2d(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
     int orig_n1 = fft_plan->n[1];
 
     if (fft_plan->bluestein_2d_column) {
-      VLOG(5) << "fft_plan->bluestein_2d_column"
-              << fft_plan->bluestein_2d_column;
+      LOG_DEBUG3("fft_plan->bluestein_2d_column {:d}",
+                 fft_plan->bluestein_2d_column);
       k_dim.x = 4;
       k_dim.y = 1;
       k_dim.z = 1;
@@ -2090,7 +2092,7 @@ mluOpStatus_t execFFTc2c2d(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan,
     }
 
     if (fft_plan->bluestein_2d_row) {
-      VLOG(5) << "fft_plan->bluestein_2d_row" << fft_plan->bluestein_2d_row;
+      LOG_DEBUG3("fft_plan->bluestein_2d_row {:d}", fft_plan->bluestein_2d_row);
       k_dim.x = 4;
       k_dim.y = 1;
       k_dim.z = 1;

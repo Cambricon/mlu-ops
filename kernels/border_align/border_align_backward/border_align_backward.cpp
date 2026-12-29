@@ -159,7 +159,7 @@ mluOpStatus_t mluOpBorderAlignBackward(
   cnrtFunctionType_t k_type;
   policyFunc(handle, &k_dim, &k_type);
 
-  VLOG(5) << "[mluOpBorderAlignBackward] cnnlFill_v3 start.";
+  LOG_DEBUG3("[mluOpBorderAlignBackward] cnnlFill_v3 start.");
   uint64_t fill_value = 0x0;
   {
     DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle, cnnl_handle);
@@ -170,12 +170,11 @@ mluOpStatus_t mluOpBorderAlignBackward(
     DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_output_desc);
     DESTROY_CNNL_HANDLE(cnnl_handle);
   }
-  VLOG(5) << "[mluOpBorderAlignBackward] cnnlFill_v3 end.";
+  LOG_DEBUG3("[mluOpBorderAlignBackward] cnnlFill_v3 end.");
   mluOpDataType_t input_dtype = grad_output_desc->getDtype();
 
-  VLOG(5) << "Launch Kernel KernelBorderAlignBackward<<<Union"
-          << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << ">>>";
+  LOG_DEBUG3("Launch Kernel KernelBorderAlignBackward<<<Union{}, {}, {}, {}>>>",
+             k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN(
       API, KernelBorderAlignBackward(
                k_dim, k_type, handle->queue, input_dtype, (void *)grad_output,

@@ -139,9 +139,8 @@ mluOpStatus_t mluOpBorderAlignForward(
   cnrtDim3_t k_dim;
   policyFunc(handle, &k_dim, &k_type);
 
-  VLOG(5) << "Launch Kernel KernelBorderAlignForward<<<Union"
-          << k_type / CORE_DIM << ", " << k_dim.x << ", " << k_dim.y << ", "
-          << k_dim.z << ">>>";
+  LOG_DEBUG3("Launch Kernel KernelBorderAlignForward<<<Union{}, {}, {}, {}>>>",
+             k_type / CORE_DIM, k_dim.x, k_dim.y, k_dim.z);
   CHECK_RETURN(API, KernelBorderAlignForward(
                         k_dim, k_type, handle->queue, input_desc->getDtype(),
                         input, boxes, pool_size, origin_n, origin_h, origin_w,

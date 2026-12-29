@@ -29,6 +29,11 @@
 #include <algorithm>  // sort
 #include <utility>    // std::pair
 #include <fstream>
+#include <cstdio>
+#include <iostream>
+#include <string>
+#include <unordered_map>
+#include <vector>
 #include "cndev.h"  // cndevGetProcessInfo
 #include "hardware_monitor.h"
 
@@ -46,8 +51,7 @@ void TestEnvironment::getAccuracyBaselineXml() {
   if (std::getenv("MLUOP_ACC_BASELINE_XML_FILE") != NULL) {
     xml_file_name = std::getenv("MLUOP_ACC_BASELINE_XML_FILE");
   } else {
-    LOG(WARNING)
-        << "getAccuracyBaseline: MLUOP_ACC_BASELINE_XML_FILE is not set.";
+    LOG_WARNING("getAccuracyBaseline: MLUOP_ACC_BASELINE_XML_FILE is not set.");
   }
   std::ifstream xml_file(xml_file_name, std::ifstream::in);
   std::string line, error_diff;
@@ -91,7 +95,7 @@ void TestEnvironment::convertBaselineXml2Txt() {
   if (std::getenv("MLUOP_BASELINE_XML_FILE") != NULL) {
     xml_file_name = std::getenv("MLUOP_BASELINE_XML_FILE");
   } else {
-    LOG(ERROR) << "convertBaselineXml2Txt: MLUOP_BASELINE_XML_FILE is not set.";
+    LOG_ERROR("convertBaselineXml2Txt: MLUOP_BASELINE_XML_FILE is not set.");
     return;
   }
 
@@ -118,9 +122,10 @@ void TestEnvironment::convertBaselineXml2Txt() {
       end = line.find("value=") - 3;
       if ((line.substr(start, end - start + 1)).compare("hardware_time_base") !=
           0) {
-        LOG(ERROR)
-            << "convertBaselineXml2Txt: expected hardware_time_base, but got "
-            << line.substr(start, end - start + 1) << ".";
+        LOG_ERROR(
+            "convertBaselineXml2Txt: expected hardware_time_base, "
+            "but got {}.",
+            line.substr(start, end - start + 1));
         baseline_perf_txt_file.close();
         xml_file.close();
         break;
@@ -136,9 +141,10 @@ void TestEnvironment::convertBaselineXml2Txt() {
       end = line.find("value=") - 3;
       std::string file_name = line.substr(start, end - start + 1);
       if (case_path_file_name.compare(file_name) != 0) {
-        LOG(ERROR) << "convertBaselineXml2Txt: case file " << file_name
-                   << " does not match the "
-                   << "one in case_path " << case_path << ".";
+        LOG_ERROR(
+            "convertBaselineXml2Txt: case file {} does not match the "
+            "one in case_path {}.",
+            file_name, case_path);
         baseline_perf_txt_file.close();
         xml_file.close();
         break;
@@ -151,9 +157,10 @@ void TestEnvironment::convertBaselineXml2Txt() {
       end = line.find("value=") - 3;
       if ((line.substr(start, end - start + 1)).compare("workspace_size_mlu") !=
           0) {
-        LOG(ERROR)
-            << "convertBaselineXml2Txt: expected workspace_size_mlu, but got "
-            << line.substr(start, end - start + 1) << ".";
+        LOG_ERROR(
+            "convertBaselineXml2Txt: expected workspace_size_mlu, "
+            "but got {}.",
+            line.substr(start, end - start + 1));
         baseline_perf_txt_file.close();
         xml_file.close();
         break;
@@ -288,7 +295,7 @@ void TestEnvironment::setMluOpBranch() {
   };
   void *sym = resolveMluOpSym("mluOpInternalGetBranchInfo");
   if (!sym) {
-    LOG(WARNING) << "mluOpInternalGetBranchInfo not found, use fallback method";
+    LOG_WARNING("mluOpInternalGetBranchInfo not found, use fallback method");
     get_branch_fallback(test_env_);
   } else {
     test_env_.mluop_branch = ((const char *(*)(void))sym)();
@@ -325,7 +332,7 @@ void TestEnvironment::setCommitId() {
   };
   void *sym = resolveMluOpSym("mluOpInternalGetCommitId");
   if (!sym) {
-    LOG(WARNING) << "mluOpInternalGetCommitId not found, use fallback method";
+    LOG_WARNING("mluOpInternalGetCommitId not found, use fallback method");
     return get_commit_fallback(test_env_);
   }
   test_env_.commit_id = ((const char *(*)(void))sym)();
@@ -391,7 +398,7 @@ bool TestEnvironment::getBusId(int device_id, std::string &bus_id_str) {
   } else {
     cnrtRet_t ret = cnrtDeviceGetPCIBusId(str, 100, device_id);
     if (ret != cnrtSuccess) {
-      LOG(WARNING) << "Fail to get device " << device_id << "'s bus id.";
+      LOG_WARNING("Fail to get device {}'s bus id.", device_id);
       return false;
     } else {
       VLOG(4) << "Device " << device_id << "'s bus id=" << str;
@@ -410,8 +417,8 @@ bool TestEnvironment::setComputeMode(std::string bus_id_str, char mode) {
   char compute_mode[1] = {mode};
   ssize_t stat = write(fd, compute_mode, 1);
   if (stat == -1) {
-    LOG(WARNING) << "Fail to set bus id " << bus_id_str << "'s Compute-mode to "
-                 << mode << ".";
+    LOG_WARNING("Fail to set bus id {}'s Compute-mode to {}.", bus_id_str,
+                mode);
     return false;
   } else {
     VLOG(4) << "Bus id " << bus_id_str << "'s Compute-mode set to " << mode
@@ -429,14 +436,14 @@ bool TestEnvironment::getComputeMode(std::string bus_id_str, char &mode) {
   char compute_mode[1];
   ssize_t stat = read(fd, compute_mode, 1);
   if (stat == -1) {
-    LOG(WARNING) << "Fail to get bus id " << bus_id_str << "'s Compute-mode.";
+    LOG_WARNING("Fail to get bus id {}'s Compute-mode.", bus_id_str);
     return false;
   } else {
     mode = compute_mode[0];
     VLOG(4) << "Bus id " << bus_id_str << "'s Compute-mode is " << mode << ".";
     int ret_close = close(fd);
     if (-1 == ret_close) {
-      LOG(WARNING) << "close compute_mode_file failed.";
+      LOG_WARNING("close compute_mode_file failed.");
     }
   }
   return true;

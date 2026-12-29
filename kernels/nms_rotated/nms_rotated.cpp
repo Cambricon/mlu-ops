@@ -39,7 +39,7 @@ static void policyFunc(const mluOpHandle_t handle, cnrtDim3_t *k_dim,
     k_dim->x = 1;
     k_dim->y = 1;
     k_dim->z = 1;
-    VLOG(5) << "Launch Kernel MLUKernelNmsRotated in BLOCK type";
+    LOG_DEBUG3("Launch Kernel MLUKernelNmsRotated in BLOCK type");
     return;
   }
   // union1 policy func
@@ -48,7 +48,7 @@ static void policyFunc(const mluOpHandle_t handle, cnrtDim3_t *k_dim,
   k_dim->x = mluop::runtime::getCoreNumOfEachUnionCapability(handle);
   k_dim->y = 1;
   k_dim->z = 1;
-  VLOG(5) << "Launch Kernel MLUKernelNmsRotated in UNION1 type";
+  LOG_DEBUG3("Launch Kernel MLUKernelNmsRotated in UNION1 type");
 }
 
 mluOpStatus_t MLUOP_WIN_API mluOpGetNmsRotatedWorkspaceSize(
@@ -104,9 +104,10 @@ mluOpNmsRotated(mluOpHandle_t handle, const float iou_threshold,
               boxes_desc->getDimIndex(0) == output_desc->getDimIndex(0));
   if (boxes_desc->getDimIndex(1) != SINGLE_BOX_DIM &&
       boxes_desc->getDimIndex(1) != (SINGLE_BOX_DIM + 1)) {
-    LOG(ERROR) << "[mluOpNmsRotated] Check failed: The Boxes' last dimenstion "
-                  "should be 5 or 6. Now is "
-               << boxes_desc->getDimIndex(1) << ".";
+    LOG_ERROR(
+        "[mluOpNmsRotated] Check failed: The Boxes' last dimenstion "
+        "should be 5 or 6. Now is {}.",
+        boxes_desc->getDimIndex(1));
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -114,7 +115,7 @@ mluOpNmsRotated(mluOpHandle_t handle, const float iou_threshold,
   TENSOR_NUM_CHECK("[mluOpNmsRotated]", tensor_boxes_num, LARGE_TENSOR_NUM, "");
   // 0-element check, after dim and shape check
   if (boxes_desc->getDimIndex(0) == 0) {
-    VLOG(5) << "[mluOpNmsRotated] Skip zero element boxes.";
+    LOG_DEBUG3("[mluOpNmsRotated] Skip zero element boxes.");
     return MLUOP_STATUS_SUCCESS;
   }
 
@@ -158,8 +159,8 @@ mluOpNmsRotated(mluOpHandle_t handle, const float iou_threshold,
       box_workspace +
       mluop::getSizeOfDataType(boxes_desc->getDtype()) * box_num * box_dim;
 
-  VLOG(5) << "[mluOpNmsRotated] launch kernel [" << k_dim.x << ", " << k_dim.y
-          << ", " << k_dim.z << "].";
+  LOG_DEBUG3("[mluOpNmsRotated] launch kernel [{}, {}, {}].", k_dim.x, k_dim.y,
+             k_dim.z);
 
   CHECK_RETURN("[mluOpNmsRotated]",
                KernelNmsRotated(k_dim, k_type, handle->queue, boxes,

@@ -57,8 +57,7 @@ std::string SearchFile::searchFilePath() {
     auto bin_file = file_path.substr(0, file_path.size() - ext_length);
     if (fileExists(bin_file)) {
       file_path_ = bin_file;
-      LOG(WARNING) << file_path << " does not exist, use " << bin_file
-                   << " instead";
+      LOG_WARNING("{} does not exist, use {} instead", file_path, bin_file);
       return bin_file;
     }
   }
@@ -66,8 +65,7 @@ std::string SearchFile::searchFilePath() {
   auto zst_file = file_path + ".zst";
   if (fileExists(zst_file)) {
     file_path_ = zst_file;
-    LOG(WARNING) << file_path << " does not exist, use " << zst_file
-                 << " instead";
+    LOG_WARNING("{} does not exist, use {} instead", file_path, zst_file);
     return zst_file;
   }
   return std::string();

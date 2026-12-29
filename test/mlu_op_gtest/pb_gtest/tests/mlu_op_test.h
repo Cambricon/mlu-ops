@@ -47,8 +47,8 @@ using Eigen::half;
   {                                                                           \
     auto ret = func;                                                          \
     if (expect == ret) {                                                      \
-      LOG(INFO) << "Check passed: " #func " returned "                        \
-                << mluOpGetErrorString(ret) << ", same as expected " #expect; \
+      LOG_INFO("Check passed: {} returned {}, same as expected {}", #func,    \
+               mluOpGetErrorString(ret), #expect);                            \
     } else {                                                                  \
       FAIL() << "Check failed: " #func " returned "                           \
              << ", but expect " #expect;                                      \
@@ -153,8 +153,7 @@ TEST(DISABLED_MLUOP, SINGLE_THREAD_mluOpTensorDescriptor_t) {
     auto b = std::chrono::system_clock::now();
     auto dur1 = std::chrono::duration_cast<std::chrono::nanoseconds>(b - a);
     auto print1 = "mluOpCreateTensorDescriptor * " + std::to_string(REPEAT_NUM);
-    LOG(INFO) << std::left << std::setw(40) << print1 << " takes "
-              << dur1.count() << " ns\n";
+    LOG_INFO("{:<40} takes {} ns ", print1, dur1.count());
 
     std::vector<int> dims{1, 2, 3, 4, 5, 6, 7, 8};
     auto c = std::chrono::system_clock::now();
@@ -167,8 +166,7 @@ TEST(DISABLED_MLUOP, SINGLE_THREAD_mluOpTensorDescriptor_t) {
     auto d = std::chrono::system_clock::now();
     auto dur2 = std::chrono::duration_cast<std::chrono::nanoseconds>(d - c);
     auto print2 = "mluOpSetTensorDescriptor * " + std::to_string(REPEAT_NUM);
-    LOG(INFO) << std::left << std::setw(40) << print2 << " takes "
-              << dur2.count() << " ns\n";
+    LOG_INFO("{:<40} takes {} ns ", print2, dur2.count());
 
     auto e = std::chrono::system_clock::now();
     for (size_t i = 0; i < REPEAT_NUM; ++i) {
@@ -179,11 +177,10 @@ TEST(DISABLED_MLUOP, SINGLE_THREAD_mluOpTensorDescriptor_t) {
     auto dur3 = std::chrono::duration_cast<std::chrono::nanoseconds>(f - e);
     auto print3 =
         "mluOpDestroyTensorDescriptor * " + std::to_string(REPEAT_NUM);
-    LOG(INFO) << std::left << std::setw(40) << print3 << " takes "
-              << dur3.count() << " ns\n";
+    LOG_INFO("{:<40} takes {} ns ", print3, dur3.count());
   };
 
-  LOG(INFO) << "by tensor queue:\n";
+  LOG_INFO("by tensor queue: ");
   run_test(true);
 }
 
@@ -203,8 +200,7 @@ TEST(DISABLED_MLUOP, SINGLE_THREAD_group_mluOpTensorDescriptor_t) {
     auto dur1 = std::chrono::duration_cast<std::chrono::nanoseconds>(b - a);
     auto print1 =
         "mluOpCreateGroupTensorDescriptors * " + std::to_string(REPEAT_NUM);
-    LOG(INFO) << std::left << std::setw(40) << print1 << " takes "
-              << dur1.count() << " ns\n";
+    LOG_INFO("{:<40} takes {} ns ", print1, dur1.count());
 
     std::vector<int> dims{2, 2, 2, 2, 2, 2, 2, 2};
     std::vector<mluOpTensorLayout_t> layout_array(REPEAT_NUM,
@@ -222,8 +218,7 @@ TEST(DISABLED_MLUOP, SINGLE_THREAD_group_mluOpTensorDescriptor_t) {
     auto dur2 = std::chrono::duration_cast<std::chrono::nanoseconds>(d - c);
     auto print2 =
         "mluOpSetGroupTensorDescriptors * " + std::to_string(REPEAT_NUM);
-    LOG(INFO) << std::left << std::setw(40) << print2 << " takes "
-              << dur2.count() << " ns\n";
+    LOG_INFO("{:<40} takes {} ns ", print2, dur2.count());
 
     auto e = std::chrono::system_clock::now();
     ASSERT_TRUE(MLUOP_STATUS_SUCCESS ==
@@ -232,11 +227,10 @@ TEST(DISABLED_MLUOP, SINGLE_THREAD_group_mluOpTensorDescriptor_t) {
     auto dur3 = std::chrono::duration_cast<std::chrono::nanoseconds>(f - e);
     auto print3 =
         "mluOpDestroyGroupTensorDescriptors * " + std::to_string(REPEAT_NUM);
-    LOG(INFO) << std::left << std::setw(40) << print3 << " takes "
-              << dur3.count() << " ns\n";
+    LOG_INFO("{:<40} takes {} ns ", print3, dur3.count());
   };
 
-  LOG(INFO) << "by tensor queue:\n";
+  LOG_INFO("by tensor queue: ");
   run_test(true);
 }
 

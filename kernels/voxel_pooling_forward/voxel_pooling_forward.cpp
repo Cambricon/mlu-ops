@@ -104,8 +104,10 @@ mluOpStatus_t VoxelPoolingForwardParamCheck(
       (mluOpGetTensorElementNum(input_features_desc) >= LARGE_TENSOR_NUM) ||
       (mluOpGetTensorElementNum(output_features_desc) >= LARGE_TENSOR_NUM) ||
       (mluOpGetTensorElementNum(pos_memo_desc) >= LARGE_TENSOR_NUM)) {
-    LOG(ERROR) << op_name << " Overflow max tensor num."
-               << " Currently, MLU-OPS supports tensor num smaller than 2^31.";
+    LOG_ERROR(
+        "{} Overflow max tensor num. Currently, MLU-OPS supports "
+        "tensor num smaller than 2^31.",
+        op_name);
     return MLUOP_STATUS_NOT_SUPPORTED;
   }
   // check ptr
@@ -115,8 +117,8 @@ mluOpStatus_t VoxelPoolingForwardParamCheck(
   PARAM_CHECK(op_name, pos_memo != NULL);
   // check arch
   if (handle->arch < MLUOP_MLU370) {
-    LOG(ERROR) << op_name
-               << " The operator does not match the current architecture.";
+    LOG_ERROR("{} The operator does not match the current architecture.",
+              op_name);
     return MLUOP_STATUS_ARCH_MISMATCH;
   }
   return MLUOP_STATUS_SUCCESS;
@@ -192,15 +194,15 @@ mluOpStatus_t MLUOP_WIN_API mluOpVoxelPoolingForward(
   cnrtFunctionType_t k_type;
 
   policyFunc(handle, num_points_total, &k_dim, &k_type);
-  VLOG(5) << "[mluOpVoxelPoolingForward] launch kernel policyFunc[" << k_dim.x
-          << ", " << k_dim.y << ", " << k_dim.z << "].";
+  LOG_DEBUG3("[mluOpVoxelPoolingForward] launch kernel policyFunc[{}, {}, {}].",
+             k_dim.x, k_dim.y, k_dim.z);
 
   CHECK_RETURN("[mluOpVoxelPoolingForward]",
                KernelVoxelPoolingForward(
                    k_dim, k_type, handle->queue, batch_size, num_points,
                    num_channels, num_voxel_x, num_voxel_y, num_voxel_z,
                    geom_xyz, input_features, output_features, pos_memo));
-  VLOG(5) << "Launch Kernel KernelVoxelPoolingForward.";
+  LOG_DEBUG3("Launch Kernel KernelVoxelPoolingForward.");
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;
 }

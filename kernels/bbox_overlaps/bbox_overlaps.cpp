@@ -77,38 +77,40 @@ mluOpStatus_t MLUOP_WIN_API mluOpBboxOverlaps(
 
   // param check
   if (mode != 1 && mode != 0) {
-    LOG(ERROR) << "[mluOpBboxOverlaps] Check failed: The mode must be 0 or 1, "
-                  "but now is "
-               << mode << ".";
+    LOG_ERROR(
+        "[mluOpBboxOverlaps] Check failed: The mode must be 0 or 1, "
+        "but now is {}.",
+        mode);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
   if (bbox1_desc->getDimIndex(bbox1_desc->getDim() - 1) != 4 &&
       bbox1_desc->getDimIndex(0) != 0) {
-    LOG(ERROR)
-        << "[mluOpBboxOverlaps] Check failed: The Boxes' last dimenstion "
-           "should be 4 or "
-        << "the first dimension should be 0. But now bbox1's last dimension is "
-        << bbox1_desc->getDimIndex(bbox1_desc->getDim() - 1)
-        << ", bbox1's first dimension is " << bbox1_desc->getDimIndex(0) << ".";
+    LOG_ERROR(
+        "[mluOpBboxOverlaps] Check failed: The Boxes' last dimenstion "
+        "should be 4 or the first dimension should be 0. But now "
+        "bbox1's last dimension is {}, bbox1's first dimension is {}.",
+        bbox1_desc->getDimIndex(bbox1_desc->getDim() - 1),
+        bbox1_desc->getDimIndex(0));
     return MLUOP_STATUS_BAD_PARAM;
   }
 
   if (bbox2_desc->getDimIndex(bbox2_desc->getDim() - 1) != 4 &&
       bbox2_desc->getDimIndex(0) != 0) {
-    LOG(ERROR)
-        << "[mluOpBboxOverlaps] Check failed: The Boxes' last dimenstion "
-           "should  be 4 or "
-        << "the first dimension should be 0. But now bbox2's last dimension is "
-        << bbox2_desc->getDimIndex(bbox2_desc->getDim() - 1)
-        << ", bbox2's first dimension is " << bbox2_desc->getDimIndex(0) << ".";
+    LOG_ERROR(
+        "[mluOpBboxOverlaps] Check failed: The Boxes' last dimenstion "
+        "should  be 4 or the first dimension should be 0. But now "
+        "bbox2's last dimension is {}, bbox2's first dimension is {}.",
+        bbox2_desc->getDimIndex(bbox2_desc->getDim() - 1),
+        bbox2_desc->getDimIndex(0));
     return MLUOP_STATUS_BAD_PARAM;
   }
 
   if (offset != 1 && offset != 0) {
-    LOG(ERROR) << "[mluOpBboxOverlaps] Check failed: The offset must be 0 or "
-                  "1,  but now is "
-               << offset << ".";
+    LOG_ERROR(
+        "[mluOpBboxOverlaps] Check failed: The offset must be 0 or "
+        "1,  but now is {}.",
+        offset);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
@@ -118,22 +120,24 @@ mluOpStatus_t MLUOP_WIN_API mluOpBboxOverlaps(
   size_t batch_num_all = rows;
 
   if (ious_desc->getDimIndex(0) != rows) {
-    LOG(ERROR)
-        << "[mluOpBboxOverlaps] Check failed: Whether it is aligned "
-           "mode or not,"
-        << "ious_desc->getDimIndex(0) == bbox1_desc->getDimIndex(0). But now "
-        << "ious_desc->getDimIndex(0) is " << ious_desc->getDimIndex(0)
-        << ", bbox1_desc->getDimIndex(0) is " << rows << ".";
+    LOG_ERROR(
+        "[mluOpBboxOverlaps] Check failed: Whether it is aligned "
+        "mode or not,ious_desc->getDimIndex(0) == "
+        "bbox1_desc->getDimIndex(0). But now "
+        "ious_desc->getDimIndex(0) is {}, "
+        "bbox1_desc->getDimIndex(0) is {}.",
+        ious_desc->getDimIndex(0), rows);
     return MLUOP_STATUS_BAD_PARAM;
   }
 
   if (aligned) {
     if (rows != cols) {
-      LOG(ERROR) << "[mluOpBboxOverlaps] Check failed: If it is aligned mode, "
-                 << "bbox1_desc->getDimIndex(0) == bbox2_desc->getDimIndex(0). "
-                    "But now "
-                 << "bbox1_desc->getDimIndex(0) is " << rows
-                 << ", bbox2_desc->getDimIndex(0) is " << cols << ".";
+      LOG_ERROR(
+          "[mluOpBboxOverlaps] Check failed: If it is aligned mode, "
+          "bbox1_desc->getDimIndex(0) == bbox2_desc->getDimIndex(0). "
+          "But now bbox1_desc->getDimIndex(0) is {}, "
+          "bbox2_desc->getDimIndex(0) is {}.",
+          rows, cols);
       return MLUOP_STATUS_BAD_PARAM;
     }
     if (rows * cols == 0) {
@@ -141,43 +145,43 @@ mluOpStatus_t MLUOP_WIN_API mluOpBboxOverlaps(
           (ious_desc->getDimIndex(ious_desc->getDim() - 1) == 1)) {
         return MLUOP_STATUS_SUCCESS;
       } else {
-        LOG(ERROR)
-            << "[mluOpBboxOverlaps] Check failed: If it is aligned mode and "
-            << "rows * cols = 0, ious_desc's first dim should be 0, "
-            << "and ious_desc's last dim should be 1. "
-            << "But now ious_desc's first dim is " << ious_desc->getDimIndex(0)
-            << ", and ious_desc's last dim is "
-            << ious_desc->getDimIndex(ious_desc->getDim() - 1) << ".";
+        LOG_ERROR(
+            "[mluOpBboxOverlaps] Check failed: If it is aligned mode "
+            "and rows * cols = 0, ious_desc's first dim should be 0, "
+            "and ious_desc's last dim should be 1. But now ious_desc's "
+            "first dim is {}, and ious_desc's last dim is {}.",
+            ious_desc->getDimIndex(0),
+            ious_desc->getDimIndex(ious_desc->getDim() - 1));
         return MLUOP_STATUS_BAD_PARAM;
       }
     } else if ((ious_desc->getDimIndex(0) != rows ||
                 ious_desc->getDim() != 1)) {
-      LOG(ERROR) << "[mluOpBboxOverlaps] Check failed: If it is aligned mode, "
-                 << "ious_desc's first dim should equal to bbox1's first dim, "
-                    "ious_desc's dim "
-                 << "should be 1. But now ious_desc's first dim is "
-                 << ious_desc->getDimIndex(0) << ", bbox1's first dim is "
-                 << rows << ", and ious_desc's dim is " << ious_desc->getDim()
-                 << ".";
+      LOG_ERROR(
+          "[mluOpBboxOverlaps] Check failed: If it is aligned mode, "
+          "ious_desc's first dim should equal to bbox1's first dim, "
+          "ious_desc's dim should be 1. But now ious_desc's first dim "
+          "is {}, bbox1's first dim is {}, and ious_desc's dim is {}.",
+          ious_desc->getDimIndex(0), rows, ious_desc->getDim());
       return MLUOP_STATUS_BAD_PARAM;
     }
   } else {
     if (ious_desc->getDim() != 2) {
-      LOG(ERROR)
-          << "[mluOpBboxOverlaps] Check failed: If it is non-aligned mode, "
-          << "ious_desc->getDim() == 2. But now ious_desc->getDim() is "
-          << ious_desc->getDim() << ".";
+      LOG_ERROR(
+          "[mluOpBboxOverlaps] Check failed: If it is non-aligned "
+          "mode, ious_desc->getDim() == 2. But now ious_desc->getDim() "
+          "is {}.",
+          ious_desc->getDim());
       return MLUOP_STATUS_BAD_PARAM;
     }
     if (ious_desc->getDimIndex(0) != rows ||
         ious_desc->getDimIndex(ious_desc->getDim() - 1) != cols) {
-      LOG(ERROR)
-          << "[mluOpBboxOverlaps] Check failed: If it is non-aligned mode, "
-          << "ious_desc's first dim should be " << rows << ", ious_desc's last "
-          << "dim should be " << cols << "."
-          << "But now ious_desc's first dim is " << ious_desc->getDimIndex(0)
-          << ", and ious_desc's last dim is "
-          << ious_desc->getDimIndex(ious_desc->getDim() - 1) << ".";
+      LOG_ERROR(
+          "[mluOpBboxOverlaps] Check failed: If it is non-aligned "
+          "mode, ious_desc's first dim should be {}, ious_desc's last "
+          "dim should be {}.But now ious_desc's first dim is {}, and "
+          "ious_desc's last dim is {}.",
+          rows, cols, ious_desc->getDimIndex(0),
+          ious_desc->getDimIndex(ious_desc->getDim() - 1));
       return MLUOP_STATUS_BAD_PARAM;
     }
     if (rows * cols == 0) {
@@ -217,14 +221,13 @@ mluOpStatus_t MLUOP_WIN_API mluOpBboxOverlaps(
   cnrtFunctionType_t k_type;
 
   policyFunc(handle, &k_dim, &k_type, batch_num_all);
-  VLOG(5) << "  kDim :[ " << k_dim.x << ", " << k_dim.y << ", " << k_dim.z
-          << " ]";
+  LOG_DEBUG3("  kDim :[ {}, {}, {} ]", k_dim.x, k_dim.y, k_dim.z);
 
-  VLOG(5) << "Launch Kernel KernelBboxOverlaps";
+  LOG_DEBUG3("Launch Kernel KernelBboxOverlaps");
   CHECK_RETURN(
       API, KernelBboxOverlaps(k_dim, k_type, handle->queue, k_datatype, bbox1,
                               bbox2, ious, rows, cols, mode, aligned, offset));
-  VLOG(5) << "Kernel KernelBboxOverlaps.";
+  LOG_DEBUG3("Kernel KernelBboxOverlaps.");
 
   GEN_CASE_END();
   return MLUOP_STATUS_SUCCESS;

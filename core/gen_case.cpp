@@ -35,6 +35,8 @@
 #include <mutex>  // NOLINT
 #include <unordered_map>
 #include <utility>
+#include <string>
+#include <vector>
 
 #include "core/type.h"
 #include "core/logging.h"

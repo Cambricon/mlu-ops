@@ -422,13 +422,13 @@ mluOpStatus_t MLUOP_WIN_API KernelComplexMatrixDotVector(
     int inout_type) {
   if (row_major) {
     if (large_col) {
-      VLOG(5) << "large col branch";
+      LOG_DEBUG3("large col branch");
       KERNEL_CHECK(MLUKernelComplexMatrixDotVectorLargeColNumRowMajor<<<
                        k_dim, k_type, queue>>>(
           (float *)vector_input, (float *)matrix_input, (float *)output, batch,
           row_num, col_num, pad_num, row_major, real_input, scale, inout_type));
     } else {
-      VLOG(5) << "small col branch";
+      LOG_DEBUG3("small col branch");
       KERNEL_CHECK(MLUKernelComplexMatrixDotVectorSmallColNumRowMajor<<<
                        k_dim, k_type, queue>>>(
           (float *)vector_input, (float *)matrix_input, (float *)output, batch,
@@ -436,13 +436,13 @@ mluOpStatus_t MLUOP_WIN_API KernelComplexMatrixDotVector(
     }
   } else {
     if (large_col) {
-      VLOG(5) << "large col branch col_major";
+      LOG_DEBUG3("large col branch col_major");
       KERNEL_CHECK(MLUKernelComplexMatrixDotVectorLargeColNumColMajor<<<
                        k_dim, k_type, queue>>>(
           (float *)vector_input, (float *)matrix_input, (float *)output, batch,
           row_num, col_num, pad_num, row_major, real_input, scale, inout_type));
     } else {
-      VLOG(5) << "small col branch col_major";
+      LOG_DEBUG3("small col branch col_major");
       KERNEL_CHECK(MLUKernelComplexMatrixDotVectorSmallColNumColMajor<<<
                        k_dim, k_type, queue>>>(
           (float *)vector_input, (float *)matrix_input, (float *)output, batch,

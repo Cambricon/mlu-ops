@@ -23,6 +23,8 @@
 #include <iomanip>
 #include <algorithm>
 #include <deque>
+#include <memory>
+#include <vector>
 #include "core/tensor.h"
 #include "core/logging.h"
 #include "core/type.h"
@@ -46,12 +48,11 @@ static inline mluOpStatus_t mluOpSetTensorDescriptorZeroDim(
     desc->setTensorDescriptorZeroDim();
     return MLUOP_STATUS_SUCCESS;
   } else {
-    LOG(ERROR)
-        << "[mluOpSetTensorDescriptorDim]: Currently, the dim can be set to 0"
-        << " only when the pointer mode of desc is MLUOP_POINTER_MODE_HOST. "
-        << "Please use [mluOpSetTensorDescriptorPointerMode] to set the "
-           "pointer "
-        << "mode of desc.";
+    LOG_ERROR(
+        "[mluOpSetTensorDescriptorDim]: Currently, the dim can be set to 0"
+        " only when the pointer mode of desc is MLUOP_POINTER_MODE_HOST. "
+        "Please use [mluOpSetTensorDescriptorPointerMode] to set the "
+        "pointer mode of desc.");
     return MLUOP_STATUS_BAD_PARAM;
   }
 }
@@ -64,8 +65,9 @@ mluOpStatus_t MLUOP_WIN_API mluOpGetSizeOfDataType(mluOpDataType_t data_type,
     *size = mluop::getSizeOfDataType(data_type);
     return MLUOP_STATUS_SUCCESS;
   } else {
-    LOG(ERROR) << "[mluOpGetSizeOfDataType]:data_type should not be "
-                  "MLUOP_DTYPE_INVALID. ";
+    LOG_ERROR(
+        "[mluOpGetSizeOfDataType]:data_type should not be "
+        "MLUOP_DTYPE_INVALID. ");
     return MLUOP_STATUS_BAD_PARAM;
   }
 }
@@ -331,9 +333,10 @@ mluOpStatus_t mluOpTensorStruct::setTensorDescriptorDim(int dimNb,
     tensor_info << dimSize[dimNb - 1]
                 << "), data width:" << mluop::getSizeOfDataType(this->dtype)
                 << ".";
-    LOG(WARNING) << "[mluOpSetTensorDescriptor]: overflow max tensor num. "
-                 << "Currently, mluop supports tensor num smaller than 2^31, "
-                 << "now tensor " << tensor_info.str();
+    LOG_WARNING(
+        "[mluOpSetTensorDescriptor]: overflow max tensor num. Currently, mluop "
+        "supports tensor num smaller than 2^31, now tensor {}",
+        tensor_info.str());
   }
   return MLUOP_STATUS_SUCCESS;
 }
@@ -366,9 +369,10 @@ mluOpStatus_t mluOpTensorStruct::setTensorDescriptorDim_v2(
     tensor_info << dimSize[dimNb - 1]
                 << "), data width:" << mluop::getSizeOfDataType(this->dtype)
                 << ".";
-    LOG(WARNING) << "[mluOpSetTensorDescriptor_v2]: overflow max tensor num. "
-                 << "Currently, mluop supports tensor num smaller than 2^63, "
-                 << "now tensor " << tensor_info.str();
+    LOG_WARNING(
+        "[mluOpSetTensorDescriptor_v2]: overflow max tensor num. Currently, "
+        "mluop supports tensor num smaller than 2^63, now tensor {}",
+        tensor_info.str());
   }
   return MLUOP_STATUS_SUCCESS;
 }
@@ -467,7 +471,6 @@ mluOpStatus_t mluOpTensorStruct::setTensorDescriptorOnchipDataType(
   this->onchip_dtype = onchip_dtype;
   return MLUOP_STATUS_SUCCESS;
 }
-
 
 mluOpStatus_t mluOpTensorStruct::setTensorDescriptorPointerMode(
     mluOpPointerMode_t pointer_mode) {
