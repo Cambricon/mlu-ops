@@ -24,6 +24,14 @@
 
 namespace mluoptest {
 
+FftExecutor::~FftExecutor() {
+  try {
+    workspaceFree();
+  } catch (...) {
+    LOG(ERROR) << "FftExecutor destructor: workspaceFree failed.";
+  }
+}
+
 void FftExecutor::paramCheck() {
   GTEST_CHECK(parser_->getInputNum() == 1, "fft input number is wrong.");
   GTEST_CHECK(parser_->getOutputNum() == 1, "fft input number is wrong.");
@@ -80,11 +88,16 @@ void FftExecutor::compute() {
 }
 
 void FftExecutor::workspaceFree() {
-  MLUOP_CHECK(mluOpDestroyFFTPlan(fft_plan_));
-  for (auto &addr : workspace_) {
+  if (fft_plan_) {
+    MLUOP_CHECK(mluOpDestroyFFTPlan(fft_plan_));
+    fft_plan_ = nullptr;
+  }
+
+  while (!workspace_.empty()) {
+    auto addr = workspace_.back();
+    workspace_.pop_back();
     mlu_runtime_.deallocate(addr);
   }
-  workspace_.clear();
 }
 
 int64_t FftExecutor::getTheoryOps() {

@@ -35,450 +35,175 @@ bool fftIsFloatDtype(const mluOpDataType_t dtype) {
   }
 }
 
-mluOpStatus_t fftGetMatMulWorkspaceSize(mluOpHandle_t handle,
-                                        size_t &workspace_size, int m, int k,
-                                        int n, bool is_trans_a, bool is_trans_b,
-                                        mluOpDataType_t a_compute_type,
-                                        mluOpDataType_t b_compute_type,
-                                        mluOpDataType_t data_type,
+namespace {
+// One descriptor construction path for workspace queries and execution.
+// batch == 0 denotes MatMul; positive batch denotes broadcast BatchMatMul.
+mluOpStatus_t runFFTMatMul(mluOpHandle_t handle, int m, int k, int n, int batch,
+                           bool trans_a, bool trans_b,
+                           mluOpDataType_t a_compute, mluOpDataType_t b_compute,
+                           mluOpDataType_t dtype, mluOpDataType_t c_compute,
+                           bool float_compute, void *a, void *b, void *c,
+                           float alpha, float beta, void *workspace,
+                           size_t capacity, size_t *required,
+                           const std::string &api) {
+  FFTScopedResource<mluOpTensorDescriptor_t, mluOpDestroyTensorDescriptor>
+      a_desc;
+  FFTScopedResource<mluOpTensorDescriptor_t, mluOpDestroyTensorDescriptor>
+      b_desc;
+  FFTScopedResource<mluOpTensorDescriptor_t, mluOpDestroyTensorDescriptor>
+      c_desc;
+  CHECK_RETURN(api, mluOpCreateTensorDescriptor(a_desc.getAddress()));
+  CHECK_RETURN(api, mluOpCreateTensorDescriptor(b_desc.getAddress()));
+  CHECK_RETURN(api, mluOpCreateTensorDescriptor(c_desc.getAddress()));
+  int64_t a_dims[2] = {trans_a ? k : m, trans_a ? m : k};
+  int64_t b_dims[3] = {batch, trans_b ? n : k, trans_b ? k : n};
+  int64_t c_dims[3] = {batch, m, n};
+  CHECK_RETURN(api, mluOpSetTensorDescriptor_v2(a_desc, MLUOP_LAYOUT_ARRAY,
+                                                dtype, 2, a_dims));
+  CHECK_RETURN(api, mluOpSetTensorDescriptor_v2(b_desc, MLUOP_LAYOUT_ARRAY,
+                                                dtype, batch ? 3 : 2,
+                                                b_dims + (batch ? 0 : 1)));
+  CHECK_RETURN(api, mluOpSetTensorDescriptor_v2(c_desc, MLUOP_LAYOUT_ARRAY,
+                                                dtype, batch ? 3 : 2,
+                                                c_dims + (batch ? 0 : 1)));
+  CHECK_RETURN(api, mluOpSetTensorDescriptorOnchipDataType(a_desc, a_compute));
+  CHECK_RETURN(api, mluOpSetTensorDescriptorOnchipDataType(b_desc, b_compute));
+  CHECK_RETURN(api, mluOpSetTensorDescriptorOnchipDataType(c_desc, c_compute));
+
+  FFTScopedResource<cnnlHandle_t, fftDestroyCnnlHandle> cnnl_handle;
+  CALL_CNNL(cnnlCreate(cnnl_handle.getAddress()));
+  CALL_CNNL(mluOpConvertHandle(handle, cnnl_handle));
+  FFTScopedResource<cnnlTensorDescriptor_t, cnnlDestroyTensorDescriptor> ca;
+  FFTScopedResource<cnnlTensorDescriptor_t, cnnlDestroyTensorDescriptor> cb;
+  FFTScopedResource<cnnlTensorDescriptor_t, cnnlDestroyTensorDescriptor> cc;
+  CALL_CNNL(cnnlCreateTensorDescriptor(ca.getAddress()));
+  CALL_CNNL(cnnlCreateTensorDescriptor(cb.getAddress()));
+  CALL_CNNL(cnnlCreateTensorDescriptor(cc.getAddress()));
+  CALL_CNNL(mluOpConvertDescriptor(a_desc, ca));
+  CALL_CNNL(mluOpConvertDescriptor(b_desc, cb));
+  CALL_CNNL(mluOpConvertDescriptor(c_desc, cc));
+  FFTScopedResource<cnnlMatMulDescriptor_t, cnnlDestroyMatMulDescriptor> desc;
+  FFTScopedResource<cnnlMatMulAlgo_t, cnnlDestroyMatMulAlgo> algo;
+  FFTScopedResource<cnnlMatMulHeuristicResult_t,
+                    cnnlDestroyMatMulHeuristicResult>
+      result;
+  CALL_CNNL(cnnlCreateMatMulDescriptor(desc.getAddress()));
+  CALL_CNNL(cnnlCreateMatMulAlgo(algo.getAddress()));
+  CALL_CNNL(cnnlCreateMatMulHeuristicResult(result.getAddress()));
+  int trans_a_int = trans_a, trans_b_int = trans_b;
+  CALL_CNNL(cnnlSetMatMulDescAttr(desc, CNNL_MATMUL_DESC_TRANSA, &trans_a_int,
+                                  sizeof(trans_a_int)));
+  CALL_CNNL(cnnlSetMatMulDescAttr(desc, CNNL_MATMUL_DESC_TRANSB, &trans_b_int,
+                                  sizeof(trans_b_int)));
+  if (float_compute) {
+    // CNNL expects an int32_t flag, including its four-byte buffer size.
+    int32_t allow_tf32 = 0;
+    cnnlDataType_t compute = CNNL_DTYPE_FLOAT;
+    CALL_CNNL(cnnlSetMatMulDescAttr(desc, CNNL_MATMUL_ALLOW_TF32, &allow_tf32,
+                                    sizeof(allow_tf32)));
+    CALL_CNNL(cnnlSetMatMulDescAttr(desc, CNNL_MATMUL_DESC_COMPUTE_TYPE,
+                                    &compute, sizeof(compute)));
+  }
+  int returned = 0;
+  size_t bytes = 0;
+  if (batch) {
+    CALL_CNNL(cnnlGetBatchMatMulExAlgoHeuristic(cnnl_handle, desc, ca, cb, cc,
+                                                nullptr, 1, result.getAddress(),
+                                                &returned));
+  } else {
+    CALL_CNNL(cnnlGetMatMulAlgoHeuristic(cnnl_handle, desc, ca, cb, cc, cc,
+                                         nullptr, 1, result.getAddress(),
+                                         &returned));
+  }
+  // Match the original MatMul/BatchMatMul flow: validate the query and
+  // result extraction status without adding an algorithm-count restriction.
+  if (batch) {
+    CALL_CNNL(cnnlGetBatchMatMulExHeuristicResult(result, algo, &bytes));
+  } else {
+    CALL_CNNL(cnnlGetMatMulHeuristicResult(result, algo, &bytes));
+  }
+  if (required) {
+    *required = bytes;
+    return MLUOP_STATUS_SUCCESS;
+  }
+  PARAM_CHECK_GE(api, capacity, bytes);
+  if (bytes)
+    PARAM_CHECK_NE(api, workspace, nullptr);
+  void *scratch = bytes ? workspace : nullptr;
+  if (batch) {
+    CALL_CNNL(cnnlBatchMatMulEx(cnnl_handle, desc, algo, &alpha, ca, a, cb, b,
+                                &beta, cc, c, scratch, bytes));
+  } else {
+    CALL_CNNL(cnnlMatMul_v2(cnnl_handle, desc, algo, &alpha, ca, a, cb, b,
+                            &beta, cc, c, scratch, bytes, cc, c));
+  }
+  return MLUOP_STATUS_SUCCESS;
+}
+}  // namespace
+
+mluOpStatus_t fftGetMatMulWorkspaceSize(mluOpHandle_t handle, size_t &bytes,
+                                        int m, int k, int n, bool trans_a,
+                                        bool trans_b, mluOpDataType_t a_compute,
+                                        mluOpDataType_t b_compute,
+                                        mluOpDataType_t dtype,
                                         const std::string api) {
-  mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
-  int trans_a_int = (int)is_trans_a;
-  int trans_b_int = (int)is_trans_b;
-
-  // create descriptor
-  mluOpTensorDescriptor_t a_desc = nullptr;
-  mluOpTensorDescriptor_t b_desc = nullptr;
-  mluOpTensorDescriptor_t c_desc = nullptr;
-  status = mluOpCreateTensorDescriptor(&a_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&b_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&c_desc);
-  CHECK_RETURN(api, status);
-
-  // set descriptor
-  int64_t a_dims[2];
-  int64_t b_dims[2];
-  int64_t c_dims[2] = {m, n};
-  if (is_trans_a) {
-    a_dims[0] = k;
-    a_dims[1] = m;
-  } else {
-    a_dims[0] = m;
-    a_dims[1] = k;
-  }
-  if (is_trans_b) {
-    b_dims[0] = n;
-    b_dims[1] = k;
-  } else {
-    b_dims[0] = k;
-    b_dims[1] = n;
-  }
-  status = mluOpSetTensorDescriptor_v2(a_desc, MLUOP_LAYOUT_ARRAY, data_type, 2,
-                                       a_dims);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptorOnchipDataType(a_desc, a_compute_type);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptor_v2(b_desc, MLUOP_LAYOUT_ARRAY, data_type, 2,
-                                       b_dims);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptorOnchipDataType(b_desc, b_compute_type);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptor_v2(c_desc, MLUOP_LAYOUT_ARRAY, data_type, 2,
-                                       c_dims);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptorOnchipDataType(c_desc, data_type);
-  CHECK_RETURN(api, status);
-
-  DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle,
-                                    cnnl_handle);  // convert to cnnl_handle
-
-  // convert to cnnl_tensor_descriptor
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(a_desc, cnnl_a_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(b_desc, cnnl_b_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(c_desc, cnnl_c_desc);
-
-  // workspace_size = 0;  // mluOpMatmul doesn't need workspace.
-  cnnlMatMulDescriptor_t matmul_desc;
-  cnnlMatMulAlgo_t matmul_algo;
-  cnnlMatMulHeuristicResult_t heuristic_result;
-  size_t matmul_ws_size = 0;
-  bool allow_tf32 = false;
-  cnnlDataType_t cnnl_compute_type = CNNL_DTYPE_FLOAT;  // (TODO)
-
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(c_desc, cnnl_d_desc);
-  CALL_CNNL(cnnlCreateMatMulDescriptor(&matmul_desc));
-  CALL_CNNL(cnnlSetMatMulDescAttr(matmul_desc, CNNL_MATMUL_DESC_TRANSA,
-                                  &trans_a_int, sizeof(int32_t)));
-  CALL_CNNL(cnnlSetMatMulDescAttr(matmul_desc, CNNL_MATMUL_DESC_TRANSB,
-                                  &trans_b_int, sizeof(int32_t)));
-  CALL_CNNL(cnnlSetMatMulDescAttr(matmul_desc, CNNL_MATMUL_ALLOW_TF32,
-                                  &allow_tf32, sizeof(int32_t)));
-  CALL_CNNL(cnnlSetMatMulDescAttr(matmul_desc, CNNL_MATMUL_DESC_COMPUTE_TYPE,
-                                  &cnnl_compute_type,
-                                  sizeof(cnnl_compute_type)));
-  CALL_CNNL(cnnlCreateMatMulAlgo(&matmul_algo));
-  CALL_CNNL(cnnlCreateMatMulHeuristicResult(&heuristic_result));
-  int32_t requested_algo_count = 1, return_algo_count = 0;
-
-  CALL_CNNL(cnnlGetMatMulAlgoHeuristic(cnnl_handle, matmul_desc, cnnl_a_desc,
-                                       cnnl_b_desc, cnnl_c_desc, cnnl_d_desc,
-                                       nullptr, requested_algo_count,
-                                       &heuristic_result, &return_algo_count));
-  CALL_CNNL(cnnlGetMatMulHeuristicResult(heuristic_result, matmul_algo,
-                                         &workspace_size));
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_d_desc);
-  CALL_CNNL(cnnlDestroyMatMulDescriptor(matmul_desc));
-  CALL_CNNL(cnnlDestroyMatMulAlgo(matmul_algo));
-  CALL_CNNL(cnnlDestroyMatMulHeuristicResult(heuristic_result));
-  status = mluOpDestroyTensorDescriptor(a_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(b_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(c_desc);
-  CHECK_RETURN(api, status);
-  // destroy cnnl descriptor
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_a_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_b_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_c_desc);
-
-  DESTROY_CNNL_HANDLE(cnnl_handle);
-  return status;
+  return runFFTMatMul(handle, m, k, n, 0, trans_a, trans_b, a_compute,
+                      b_compute, dtype, dtype, true, nullptr, nullptr, nullptr,
+                      1.0f, 0.0f, nullptr, 0, &bytes, api);
 }
 
-mluOpStatus_t fftMatMul(mluOpHandle_t handle, int m, int k, int n, void *a_ptr,
-                        void *b_ptr, void *c_ptr, bool is_trans_a,
-                        bool is_trans_b, float alpha, float beta,
-                        mluOpDataType_t a_compute_type,
-                        mluOpDataType_t b_compute_type,
-                        mluOpDataType_t data_type, void *workspace,
-                        size_t workspace_size, const std::string api) {
-  mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
-  int trans_a_int = (int)is_trans_a;
-  int trans_b_int = (int)is_trans_b;
-
-  // create descriptor
-  mluOpTensorDescriptor_t a_desc = nullptr;
-  mluOpTensorDescriptor_t b_desc = nullptr;
-  mluOpTensorDescriptor_t c_desc = nullptr;
-  status = mluOpCreateTensorDescriptor(&a_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&b_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&c_desc);
-  CHECK_RETURN(api, status);
-
-  // set descriptor
-  int64_t a_dims[2];
-  int64_t b_dims[2];
-  int64_t c_dims[2] = {m, n};
-  if (is_trans_a) {
-    a_dims[0] = k;
-    a_dims[1] = m;
-  } else {
-    a_dims[0] = m;
-    a_dims[1] = k;
-  }
-  if (is_trans_b) {
-    b_dims[0] = n;
-    b_dims[1] = k;
-  } else {
-    b_dims[0] = k;
-    b_dims[1] = n;
-  }
-
-  status = mluOpSetTensorDescriptor_v2(a_desc, MLUOP_LAYOUT_ARRAY, data_type, 2,
-                                       a_dims);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptorOnchipDataType(a_desc, a_compute_type);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptor_v2(b_desc, MLUOP_LAYOUT_ARRAY, data_type, 2,
-                                       b_dims);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptorOnchipDataType(b_desc, b_compute_type);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptor_v2(c_desc, MLUOP_LAYOUT_ARRAY, data_type, 2,
-                                       c_dims);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptorOnchipDataType(c_desc, data_type);
-  CHECK_RETURN(api, status);
-
-  DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle,
-                                    cnnl_handle);  // convert to cnnl_handle
-
-  // convert to cnnl_tensor_descriptor
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(a_desc, cnnl_a_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(b_desc, cnnl_b_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(c_desc, cnnl_c_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(c_desc, cnnl_d_desc);
-
-  // compute matmul result
-  c_desc->setOnchipDtype(MLUOP_DTYPE_FLOAT);
-  cnnlMatMulDescriptor_t matmul_desc;
-  cnnlMatMulAlgo_t matmul_algo;
-  cnnlMatMulHeuristicResult_t heuristic_result;
-  size_t matmul_ws_size = 0;
-  bool allow_tf32 = false;
-  cnnlDataType_t cnnl_compute_type = CNNL_DTYPE_FLOAT;  // (TODO)
-
-  CALL_CNNL(cnnlCreateMatMulDescriptor(&matmul_desc));
-  CALL_CNNL(cnnlSetMatMulDescAttr(matmul_desc, CNNL_MATMUL_DESC_TRANSA,
-                                  &trans_a_int, sizeof(int32_t)));
-  CALL_CNNL(cnnlSetMatMulDescAttr(matmul_desc, CNNL_MATMUL_DESC_TRANSB,
-                                  &trans_b_int, sizeof(int32_t)));
-  CALL_CNNL(cnnlSetMatMulDescAttr(matmul_desc, CNNL_MATMUL_ALLOW_TF32,
-                                  &allow_tf32, sizeof(int32_t)));
-  CALL_CNNL(cnnlCreateMatMulAlgo(&matmul_algo));
-  CALL_CNNL(cnnlCreateMatMulHeuristicResult(&heuristic_result));
-  int32_t requested_algo_count = 1, return_algo_count = 0;
-
-  CALL_CNNL(cnnlGetMatMulAlgoHeuristic(cnnl_handle, matmul_desc, cnnl_a_desc,
-                                       cnnl_b_desc, cnnl_c_desc, cnnl_d_desc,
-                                       nullptr, requested_algo_count,
-                                       &heuristic_result, &return_algo_count));
-  CALL_CNNL(cnnlGetMatMulHeuristicResult(heuristic_result, matmul_algo,
-                                         &workspace_size));
-  if (workspace_size > 0) {
-    CNRT_CHECK(cnrtMalloc((void **)&workspace, workspace_size));
-  }
-  CALL_CNNL(cnnlMatMul_v2(cnnl_handle, matmul_desc, matmul_algo, &alpha,
-                          cnnl_a_desc, a_ptr, cnnl_b_desc, b_ptr, &beta,
-                          cnnl_c_desc, c_ptr, workspace, workspace_size,
-                          cnnl_d_desc, c_ptr));
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_d_desc);
-  CALL_CNNL(cnnlDestroyMatMulDescriptor(matmul_desc));
-  CALL_CNNL(cnnlDestroyMatMulAlgo(matmul_algo));
-  CALL_CNNL(cnnlDestroyMatMulHeuristicResult(heuristic_result));
-
-  status = mluOpDestroyTensorDescriptor(a_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(b_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(c_desc);
-  CHECK_RETURN(api, status);
-  // destroy cnnl descriptor
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_a_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_b_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_c_desc);
-
-  DESTROY_CNNL_HANDLE(cnnl_handle);
-
-  return status;
+mluOpStatus_t fftMatMul(mluOpHandle_t handle, int m, int k, int n, void *a,
+                        void *b, void *c, bool trans_a, bool trans_b,
+                        float alpha, float beta, mluOpDataType_t a_compute,
+                        mluOpDataType_t b_compute, mluOpDataType_t dtype,
+                        void *workspace, size_t capacity,
+                        const std::string api) {
+  return runFFTMatMul(handle, m, k, n, 0, trans_a, trans_b, a_compute,
+                      b_compute, dtype, dtype, true, a, b, c, alpha, beta,
+                      workspace, capacity, nullptr, api);
 }
 
 mluOpStatus_t fftGetBatchMatMulBcastWorkspaceSize(
-    mluOpHandle_t handle,
-    int m,  // 2 * L = 750
-    int k,  // L = 375
-    int n,  // 2^m = 128
-    int batch, void *a_ptr, void *b_ptr, void *c_ptr, bool is_trans_a,
-    bool is_trans_b, float alpha, float beta, mluOpDataType_t a_compute_type,
-    mluOpDataType_t b_compute_type, mluOpDataType_t data_type, void *workspace,
-    size_t workspace_size, const std::string api) {
-  mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
-  int trans_a_int = (int)is_trans_a;
-  int trans_b_int = (int)is_trans_b;
-
-  // create descriptor
-  mluOpTensorDescriptor_t a_desc = nullptr;
-  mluOpTensorDescriptor_t b_desc = nullptr;
-  mluOpTensorDescriptor_t c_desc = nullptr;
-  status = mluOpCreateTensorDescriptor(&a_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&b_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&c_desc);
-  CHECK_RETURN(api, status);
-
-  // set descriptor
-  int64_t a_dims[2];
-  int64_t b_dims[3] = {batch, k, n};
-  int64_t c_dims[3] = {batch, m, n};
-  if (is_trans_a) {
-    a_dims[0] = k;
-    a_dims[1] = m;
-  } else {
-    a_dims[0] = m;
-    a_dims[1] = k;
-  }
-  if (is_trans_b) {
-    b_dims[1] = n;
-    b_dims[2] = k;
-  } else {
-    b_dims[1] = k;
-    b_dims[2] = n;
-  }
-  status = mluOpSetTensorDescriptor_v2(a_desc, MLUOP_LAYOUT_ARRAY, data_type, 2,
-                                       a_dims);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptorOnchipDataType(a_desc, a_compute_type);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptor_v2(b_desc, MLUOP_LAYOUT_ARRAY, data_type, 3,
-                                       b_dims);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptorOnchipDataType(b_desc, b_compute_type);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptor_v2(c_desc, MLUOP_LAYOUT_ARRAY, data_type, 3,
-                                       c_dims);
-  CHECK_RETURN(api, status);
-  c_desc->setOnchipDtype(MLUOP_DTYPE_FLOAT);
-  DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle,
-                                    cnnl_handle);  // convert to cnnl_handle
-
-  // convert to cnnl_tensor_descriptor
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(a_desc, cnnl_a_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(b_desc, cnnl_b_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(c_desc, cnnl_c_desc);
-  cnnlMatMulAlgo_t algo;
-  CALL_CNNL(cnnlCreateMatMulAlgo(&algo));
-  cnnlMatMulDescriptor_t bmm_bcast_desc;
-  bool use_stride = false;
-  CALL_CNNL(cnnlCreateMatMulDescriptor(&bmm_bcast_desc));
-  CALL_CNNL(cnnlSetMatMulDescAttr(bmm_bcast_desc, CNNL_MATMUL_DESC_TRANSA,
-                                  &trans_a_int, sizeof(int32_t)));
-  CALL_CNNL(cnnlSetMatMulDescAttr(bmm_bcast_desc, CNNL_MATMUL_DESC_TRANSB,
-                                  &trans_b_int, sizeof(int32_t)));
-
-  cnnlMatMulHeuristicResult_t heuristic_result;
-  CALL_CNNL(cnnlCreateMatMulHeuristicResult(&heuristic_result));
-  int requested_algo_count = 1, return_algo_count = 0;
-  cnnlGetBatchMatMulExAlgoHeuristic(
-      cnnl_handle, bmm_bcast_desc, cnnl_a_desc, cnnl_b_desc, cnnl_c_desc, NULL,
-      requested_algo_count, &heuristic_result, &return_algo_count);
-  cnnlGetBatchMatMulExHeuristicResult(heuristic_result, algo, &workspace_size);
-  // destroy descriptor
-  status = mluOpDestroyTensorDescriptor(a_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(b_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(c_desc);
-  CHECK_RETURN(api, status);
-  // destroy cnnl descriptor
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_a_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_b_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_c_desc);
-  CALL_CNNL(cnnlDestroyMatMulDescriptor(bmm_bcast_desc));
-  CALL_CNNL(cnnlDestroyMatMulAlgo(algo));
-  CALL_CNNL(cnnlDestroyMatMulHeuristicResult(heuristic_result));
-
-  DESTROY_CNNL_HANDLE(cnnl_handle);
-
-  return status;
+    mluOpHandle_t handle, size_t &bytes, int m, int k, int n, int batch,
+    bool trans_a, bool trans_b, mluOpDataType_t a_compute,
+    mluOpDataType_t b_compute, mluOpDataType_t dtype, const std::string api) {
+  return runFFTMatMul(handle, m, k, n, batch, trans_a, trans_b, a_compute,
+                      b_compute, dtype, MLUOP_DTYPE_FLOAT, false, nullptr,
+                      nullptr, nullptr, 1.0f, 0.0f, nullptr, 0, &bytes, api);
 }
 
-mluOpStatus_t fftBatchMatMulBcast(
-    mluOpHandle_t handle,
-    int m,  // 2 * L = 750
-    int k,  // L = 375
-    int n,  // 2^m = 128
-    int batch, void *a_ptr, void *b_ptr, void *c_ptr, bool is_trans_a,
-    bool is_trans_b, float alpha, float beta, mluOpDataType_t a_compute_type,
-    mluOpDataType_t b_compute_type, mluOpDataType_t data_type, void *workspace,
-    size_t workspace_size, const std::string api) {
-  mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
-  int trans_a_int = (int)is_trans_a;
-  int trans_b_int = (int)is_trans_b;
+mluOpStatus_t fftBatchMatMulBcast(mluOpHandle_t handle, int m, int k, int n,
+                                  int batch, void *a, void *b, void *c,
+                                  bool trans_a, bool trans_b, float alpha,
+                                  float beta, mluOpDataType_t a_compute,
+                                  mluOpDataType_t b_compute,
+                                  mluOpDataType_t dtype, void *workspace,
+                                  size_t capacity, const std::string api) {
+  // Preserve the original broadcast stage's unscaled product. The existing
+  // merge path applies the FFT scaling separately.
+  (void)alpha;
+  (void)beta;
+  return runFFTMatMul(handle, m, k, n, batch, trans_a, trans_b, a_compute,
+                      b_compute, dtype, MLUOP_DTYPE_FLOAT, false, a, b, c,
+                      1.0f, 0.0f, workspace, capacity, nullptr, api);
+}
 
-  // create descriptor
-  mluOpTensorDescriptor_t a_desc = nullptr;
-  mluOpTensorDescriptor_t b_desc = nullptr;
-  mluOpTensorDescriptor_t c_desc = nullptr;
-  status = mluOpCreateTensorDescriptor(&a_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&b_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&c_desc);
-  CHECK_RETURN(api, status);
+mluOpStatus_t fftGet2dMatMulWorkspaceSize(mluOpHandle_t handle, size_t &bytes,
+                                          int m, int k, int n, int batch,
+                                          mluOpDataType_t dtype,
+                                          const std::string api) {
+  return runFFTMatMul(handle, m, k, n, batch, false, false, dtype, dtype, dtype,
+                      dtype, false, nullptr, nullptr, nullptr, 1.0f, 0.0f,
+                      nullptr, 0, &bytes, api);
+}
 
-  // set descriptor
-  int64_t a_dims[2];
-  int64_t b_dims[3] = {batch, k, n};
-  int64_t c_dims[3] = {batch, m, n};
-  if (is_trans_a) {
-    a_dims[0] = k;
-    a_dims[1] = m;
-  } else {
-    a_dims[0] = m;
-    a_dims[1] = k;
-  }
-  if (is_trans_b) {
-    b_dims[1] = n;
-    b_dims[2] = k;
-  } else {
-    b_dims[1] = k;
-    b_dims[2] = n;
-  }
-  status = mluOpSetTensorDescriptor_v2(a_desc, MLUOP_LAYOUT_ARRAY, data_type, 2,
-                                       a_dims);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptorOnchipDataType(a_desc, a_compute_type);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptor_v2(b_desc, MLUOP_LAYOUT_ARRAY, data_type, 3,
-                                       b_dims);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptorOnchipDataType(b_desc, b_compute_type);
-  CHECK_RETURN(api, status);
-  status = mluOpSetTensorDescriptor_v2(c_desc, MLUOP_LAYOUT_ARRAY, data_type, 3,
-                                       c_dims);
-  CHECK_RETURN(api, status);
-  c_desc->setOnchipDtype(MLUOP_DTYPE_FLOAT);
-
-  DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle,
-                                    cnnl_handle);  // convert to cnnl_handle
-
-  // convert to cnnl_tensor_descriptor
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(a_desc, cnnl_a_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(b_desc, cnnl_b_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(c_desc, cnnl_c_desc);
-
-  cnnlMatMulAlgo_t algo;
-  CALL_CNNL(cnnlCreateMatMulAlgo(&algo));
-  cnnlMatMulDescriptor_t bmm_bcast_desc;
-  bool use_stride = false;
-  CALL_CNNL(cnnlCreateMatMulDescriptor(&bmm_bcast_desc));
-  CALL_CNNL(cnnlSetMatMulDescAttr(bmm_bcast_desc, CNNL_MATMUL_DESC_TRANSA,
-                                  &trans_a_int, sizeof(int32_t)));
-  CALL_CNNL(cnnlSetMatMulDescAttr(bmm_bcast_desc, CNNL_MATMUL_DESC_TRANSB,
-                                  &trans_b_int, sizeof(int32_t)));
-
-  cnnlMatMulHeuristicResult_t heuristic_result;
-  CALL_CNNL(cnnlCreateMatMulHeuristicResult(&heuristic_result));
-  alpha = 1.0;
-  beta = 0.0;
-  int requested_algo_count = 1, return_algo_count = 0;
-  cnnlGetBatchMatMulExAlgoHeuristic(
-      cnnl_handle, bmm_bcast_desc, cnnl_a_desc, cnnl_b_desc, cnnl_c_desc, NULL,
-      requested_algo_count, &heuristic_result, &return_algo_count);
-  cnnlGetBatchMatMulExHeuristicResult(heuristic_result, algo, &workspace_size);
-  if (workspace_size > 0) {
-    CNRT_CHECK(cnrtMalloc((void **)&workspace, workspace_size));
-  } else {
-    CNRT_CHECK(cnrtMalloc((void **)&workspace, m * n * sizeof(float)));
-  }
-
-  CALL_CNNL(cnnlBatchMatMulEx(cnnl_handle, bmm_bcast_desc, algo, &alpha,
-                              cnnl_a_desc, a_ptr, cnnl_b_desc, b_ptr, &beta,
-                              cnnl_c_desc, c_ptr, (void *)workspace,
-                              workspace_size));
-  // destroy descriptor
-  status = mluOpDestroyTensorDescriptor(a_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(b_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(c_desc);
-  CHECK_RETURN(api, status);
-  // destroy cnnl descriptor
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_a_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_b_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_c_desc);
-  CALL_CNNL(cnnlDestroyMatMulDescriptor(bmm_bcast_desc));
-  CALL_CNNL(cnnlDestroyMatMulAlgo(algo));
-  CALL_CNNL(cnnlDestroyMatMulHeuristicResult(heuristic_result));
-
-  DESTROY_CNNL_HANDLE(cnnl_handle);
-
-  return status;
+mluOpStatus_t fft2dMatMul(mluOpHandle_t handle, int m, int k, int n, int batch,
+                          mluOpDataType_t dtype, void *a, void *b, void *c,
+                          void *workspace, size_t capacity,
+                          const std::string api) {
+  return runFFTMatMul(handle, m, k, n, batch, false, false, dtype, dtype, dtype,
+                      dtype, false, a, b, c, 1.0f, 0.0f, workspace, capacity,
+                      nullptr, api);
 }
 
 mluOpStatus_t fftGetTransposeWorkspaceSize(mluOpHandle_t handle,
@@ -488,31 +213,31 @@ mluOpStatus_t fftGetTransposeWorkspaceSize(mluOpHandle_t handle,
                                            const std::string api) {
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
   // create descriptor
-  mluOpTensorDescriptor_t input_desc = nullptr;
-  status = mluOpCreateTensorDescriptor(&input_desc);
+  FFTScopedResource<mluOpTensorDescriptor_t, mluOpDestroyTensorDescriptor>
+      input_desc;
+  status = mluOpCreateTensorDescriptor(input_desc.getAddress());
   CHECK_RETURN(api, status);
 
-  cnnlTransposeDescriptor_t trans_desc = nullptr;
-  CALL_CNNL(cnnlCreateTransposeDescriptor(&trans_desc));
+  FFTScopedResource<cnnlTransposeDescriptor_t, cnnlDestroyTransposeDescriptor>
+      trans_desc;
+  CALL_CNNL(cnnlCreateTransposeDescriptor(trans_desc.getAddress()));
 
-  DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle,
-                                    cnnl_handle);  // convert to cnnl_handle
+  FFTScopedResource<cnnlHandle_t, fftDestroyCnnlHandle> cnnl_handle;
+  CALL_CNNL(cnnlCreate(cnnl_handle.getAddress()));
+  CALL_CNNL(mluOpConvertHandle(handle, cnnl_handle));  // convert to cnnl_handle
   // set descriptor
   status = mluOpSetTensorDescriptor_v2(input_desc, MLUOP_LAYOUT_ARRAY,
                                        data_type, dim_num, ori_dims);
   CHECK_RETURN(api, status);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR_v2(input_desc, cnnl_input_desc);
+  FFTScopedResource<cnnlTensorDescriptor_t, cnnlDestroyTensorDescriptor>
+      cnnl_input_desc;
+  CALL_CNNL(cnnlCreateTensorDescriptor(cnnl_input_desc.getAddress()));
+  CALL_CNNL(mluOpConvertDescriptor_v2(input_desc, cnnl_input_desc));
   CALL_CNNL(cnnlSetTransposeDescriptor(trans_desc, dim_num, permute));
   // get workspace
   CALL_CNNL(cnnlGetTransposeWorkspaceSize(cnnl_handle, cnnl_input_desc,
                                           trans_desc, &workspace_size));
 
-  status = mluOpDestroyTensorDescriptor(input_desc);
-  CHECK_RETURN(api, status);
-  // destroy descriptor
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_input_desc);
-  CALL_CNNL(cnnlDestroyTransposeDescriptor(trans_desc));
-  DESTROY_CNNL_HANDLE(cnnl_handle);
   return status;
 }
 
@@ -524,11 +249,13 @@ mluOpStatus_t fftTranspose(mluOpHandle_t handle, int dim_num,
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
 
   // create descriptor
-  mluOpTensorDescriptor_t input_desc = nullptr;
-  mluOpTensorDescriptor_t transed_input_desc = nullptr;
-  status = mluOpCreateTensorDescriptor(&input_desc);
+  FFTScopedResource<mluOpTensorDescriptor_t, mluOpDestroyTensorDescriptor>
+      input_desc;
+  FFTScopedResource<mluOpTensorDescriptor_t, mluOpDestroyTensorDescriptor>
+      transed_input_desc;
+  status = mluOpCreateTensorDescriptor(input_desc.getAddress());
   CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&transed_input_desc);
+  status = mluOpCreateTensorDescriptor(transed_input_desc.getAddress());
   CHECK_RETURN(api, status);
 
   // set descriptor
@@ -539,53 +266,56 @@ mluOpStatus_t fftTranspose(mluOpHandle_t handle, int dim_num,
                                        data_type, dim_num, transed_dims);
   CHECK_RETURN(api, status);
 
-  DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle,
-                                    cnnl_handle);  // convert to cnnl_handle
+  FFTScopedResource<cnnlHandle_t, fftDestroyCnnlHandle> cnnl_handle;
+  CALL_CNNL(cnnlCreate(cnnl_handle.getAddress()));
+  CALL_CNNL(mluOpConvertHandle(handle, cnnl_handle));  // convert to cnnl_handle
 
   // convert to cnnl_tensor_descriptor
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR_v2(input_desc, cnnl_input_desc);
-  // cnnlTensorDescriptor_t cnnl_input_desc = NULL;
+  FFTScopedResource<cnnlTensorDescriptor_t, cnnlDestroyTensorDescriptor>
+      cnnl_input_desc;
+  CALL_CNNL(cnnlCreateTensorDescriptor(cnnl_input_desc.getAddress()));
+  CALL_CNNL(mluOpConvertDescriptor_v2(input_desc, cnnl_input_desc));
+  // cnnlTensorDescriptor_t cnnl_input_desc = nullptr;
   // CALL_CNNL(cnnlSetTensorDescriptor_v2(cnnl_input_desc, CNNL_LAYOUT_ARRAY,
   // data_type,
   //                                   dim_num, ori_dims));
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR_v2(transed_input_desc,
-                                                  cnnl_transed_input_desc);
+  FFTScopedResource<cnnlTensorDescriptor_t, cnnlDestroyTensorDescriptor>
+      cnnl_transed_input_desc;
+  CALL_CNNL(cnnlCreateTensorDescriptor(cnnl_transed_input_desc.getAddress()));
+  CALL_CNNL(
+      mluOpConvertDescriptor_v2(transed_input_desc, cnnl_transed_input_desc));
   // compute transpose
-  cnnlTransposeDescriptor_t trans_desc = nullptr;
-  CALL_CNNL(cnnlCreateTransposeDescriptor(&trans_desc));
+  FFTScopedResource<cnnlTransposeDescriptor_t, cnnlDestroyTransposeDescriptor>
+      trans_desc;
+  CALL_CNNL(cnnlCreateTransposeDescriptor(trans_desc.getAddress()));
   CALL_CNNL(cnnlSetTransposeDescriptor(trans_desc, dim_num, permute));
 
   CALL_CNNL(cnnlTranspose_v2(cnnl_handle, trans_desc, cnnl_input_desc, ori_ptr,
                              cnnl_transed_input_desc, transed_ptr, workspace,
                              workspace_size));
 
-  status = mluOpDestroyTensorDescriptor(input_desc);
-  CHECK_RETURN(api, status);
-  // destroy descriptor
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_input_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_transed_input_desc);
-  CALL_CNNL(cnnlDestroyTransposeDescriptor(trans_desc));
-
-  DESTROY_CNNL_HANDLE(cnnl_handle);
-
   return status;
 }
 
 mluOpStatus_t fftGetOptensorWorkspaceSize(mluOpHandle_t handle,
-                                          size_t &workspace_size, int elem_num,
+                                          size_t &workspace_size,
+                                          int64_t elem_num,
                                           mluOpDataType_t data_type,
                                           const std::string api) {
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
 
   // create descriptor
-  mluOpTensorDescriptor_t in1_desc = nullptr;
-  mluOpTensorDescriptor_t in2_desc = nullptr;
-  mluOpTensorDescriptor_t out_desc = nullptr;
-  status = mluOpCreateTensorDescriptor(&in1_desc);
+  FFTScopedResource<mluOpTensorDescriptor_t, mluOpDestroyTensorDescriptor>
+      in1_desc;
+  FFTScopedResource<mluOpTensorDescriptor_t, mluOpDestroyTensorDescriptor>
+      in2_desc;
+  FFTScopedResource<mluOpTensorDescriptor_t, mluOpDestroyTensorDescriptor>
+      out_desc;
+  status = mluOpCreateTensorDescriptor(in1_desc.getAddress());
   CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&in2_desc);
+  status = mluOpCreateTensorDescriptor(in2_desc.getAddress());
   CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&out_desc);
+  status = mluOpCreateTensorDescriptor(out_desc.getAddress());
   CHECK_RETURN(api, status);
 
   // set descriptor
@@ -600,36 +330,34 @@ mluOpStatus_t fftGetOptensorWorkspaceSize(mluOpHandle_t handle,
                                        1, dims);
   CHECK_RETURN(api, status);
 
-  DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle,
-                                    cnnl_handle);  // convert to cnnl_handle
+  FFTScopedResource<cnnlHandle_t, fftDestroyCnnlHandle> cnnl_handle;
+  CALL_CNNL(cnnlCreate(cnnl_handle.getAddress()));
+  CALL_CNNL(mluOpConvertHandle(handle, cnnl_handle));  // convert to cnnl_handle
 
   // convert to cnnl_tensor_descriptor
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(in1_desc, cnnl_in1_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(in2_desc, cnnl_in2_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(out_desc, cnnl_out_desc);
+  FFTScopedResource<cnnlTensorDescriptor_t, cnnlDestroyTensorDescriptor>
+      cnnl_in1_desc;
+  CALL_CNNL(cnnlCreateTensorDescriptor(cnnl_in1_desc.getAddress()));
+  CALL_CNNL(mluOpConvertDescriptor_v2(in1_desc, cnnl_in1_desc));
+  FFTScopedResource<cnnlTensorDescriptor_t, cnnlDestroyTensorDescriptor>
+      cnnl_in2_desc;
+  CALL_CNNL(cnnlCreateTensorDescriptor(cnnl_in2_desc.getAddress()));
+  CALL_CNNL(mluOpConvertDescriptor_v2(in2_desc, cnnl_in2_desc));
+  FFTScopedResource<cnnlTensorDescriptor_t, cnnlDestroyTensorDescriptor>
+      cnnl_out_desc;
+  CALL_CNNL(cnnlCreateTensorDescriptor(cnnl_out_desc.getAddress()));
+  CALL_CNNL(mluOpConvertDescriptor_v2(out_desc, cnnl_out_desc));
 
   // get workspace
   CALL_CNNL(cnnlGetOpTensorWorkspaceSize(cnnl_handle, cnnl_in1_desc,
                                          cnnl_in2_desc, cnnl_out_desc,
                                          &workspace_size));
   CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(in1_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(in2_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(out_desc);
-  CHECK_RETURN(api, status);
-  // destroy descriptor
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_in1_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_in2_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_out_desc);
-
-  DESTROY_CNNL_HANDLE(cnnl_handle);
 
   return status;
 }
 
-mluOpStatus_t fftOptensor(mluOpHandle_t handle, int elem_num, void *in1_ptr,
+mluOpStatus_t fftOptensor(mluOpHandle_t handle, int64_t elem_num, void *in1_ptr,
                           void *in2_ptr, void *out_ptr, float alpha1,
                           float alpha2, float beta, mluOpDataType_t data_type,
                           cnnlOpTensorDesc_t op_type, void *workspace,
@@ -637,14 +365,17 @@ mluOpStatus_t fftOptensor(mluOpHandle_t handle, int elem_num, void *in1_ptr,
   mluOpStatus_t status = MLUOP_STATUS_SUCCESS;
 
   // create descriptor
-  mluOpTensorDescriptor_t in1_desc = nullptr;
-  mluOpTensorDescriptor_t in2_desc = nullptr;
-  mluOpTensorDescriptor_t out_desc = nullptr;
-  status = mluOpCreateTensorDescriptor(&in1_desc);
+  FFTScopedResource<mluOpTensorDescriptor_t, mluOpDestroyTensorDescriptor>
+      in1_desc;
+  FFTScopedResource<mluOpTensorDescriptor_t, mluOpDestroyTensorDescriptor>
+      in2_desc;
+  FFTScopedResource<mluOpTensorDescriptor_t, mluOpDestroyTensorDescriptor>
+      out_desc;
+  status = mluOpCreateTensorDescriptor(in1_desc.getAddress());
   CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&in2_desc);
+  status = mluOpCreateTensorDescriptor(in2_desc.getAddress());
   CHECK_RETURN(api, status);
-  status = mluOpCreateTensorDescriptor(&out_desc);
+  status = mluOpCreateTensorDescriptor(out_desc.getAddress());
   CHECK_RETURN(api, status);
 
   // set descriptor
@@ -659,16 +390,27 @@ mluOpStatus_t fftOptensor(mluOpHandle_t handle, int elem_num, void *in1_ptr,
                                        1, dims);
   CHECK_RETURN(api, status);
 
-  DEFINE_CREATE_AND_SET_CNNL_HANDLE(handle,
-                                    cnnl_handle);  // convert to cnnl_handle
+  FFTScopedResource<cnnlHandle_t, fftDestroyCnnlHandle> cnnl_handle;
+  CALL_CNNL(cnnlCreate(cnnl_handle.getAddress()));
+  CALL_CNNL(mluOpConvertHandle(handle, cnnl_handle));  // convert to cnnl_handle
 
   // convert to cnnl_tensor_descriptor
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(in1_desc, cnnl_in1_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(in2_desc, cnnl_in2_desc);
-  DEFINE_CREATE_AND_SET_CNNL_TENSOR_DESCRIPTOR(out_desc, cnnl_out_desc);
+  FFTScopedResource<cnnlTensorDescriptor_t, cnnlDestroyTensorDescriptor>
+      cnnl_in1_desc;
+  CALL_CNNL(cnnlCreateTensorDescriptor(cnnl_in1_desc.getAddress()));
+  CALL_CNNL(mluOpConvertDescriptor_v2(in1_desc, cnnl_in1_desc));
+  FFTScopedResource<cnnlTensorDescriptor_t, cnnlDestroyTensorDescriptor>
+      cnnl_in2_desc;
+  CALL_CNNL(cnnlCreateTensorDescriptor(cnnl_in2_desc.getAddress()));
+  CALL_CNNL(mluOpConvertDescriptor_v2(in2_desc, cnnl_in2_desc));
+  FFTScopedResource<cnnlTensorDescriptor_t, cnnlDestroyTensorDescriptor>
+      cnnl_out_desc;
+  CALL_CNNL(cnnlCreateTensorDescriptor(cnnl_out_desc.getAddress()));
+  CALL_CNNL(mluOpConvertDescriptor_v2(out_desc, cnnl_out_desc));
   // compute optensor
-  cnnlOpTensorDescriptor_t opTensor_desc = nullptr;
-  CALL_CNNL(cnnlCreateOpTensorDescriptor(&opTensor_desc));
+  FFTScopedResource<cnnlOpTensorDescriptor_t, cnnlDestroyOpTensorDescriptor>
+      opTensor_desc;
+  CALL_CNNL(cnnlCreateOpTensorDescriptor(opTensor_desc.getAddress()));
   CALL_CNNL(cnnlSetOpTensorDescriptor(opTensor_desc, op_type,
                                       (cnnlDataType_t)data_type,
                                       CNNL_NOT_PROPAGATE_NAN));
@@ -677,21 +419,7 @@ mluOpStatus_t fftOptensor(mluOpHandle_t handle, int elem_num, void *in1_ptr,
                          in1_ptr, &alpha2, cnnl_in2_desc, in2_ptr, workspace,
                          workspace_size, &beta, cnnl_out_desc, out_ptr));
 
-  // destroy descriptor
-  CALL_CNNL(cnnlDestroyOpTensorDescriptor(opTensor_desc));
-
-  status = mluOpDestroyTensorDescriptor(in1_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(in2_desc);
-  CHECK_RETURN(api, status);
-  status = mluOpDestroyTensorDescriptor(out_desc);
-  CHECK_RETURN(api, status);
   // destroy cnnl descriptor
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_in1_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_in2_desc);
-  DESTROY_CNNL_TENSOR_DESCRIPTOR(cnnl_out_desc);
-
-  DESTROY_CNNL_HANDLE(cnnl_handle);
 
   return status;
 }
@@ -719,6 +447,8 @@ static void initBasicParam(const int n, int &L, int &m) {
 
 static bool findStockham(mluOpHandle_t handle, int &L, int &m, int &L_sub,
                          bool &find_stockham) {
+  // Both searches require L <= FFT_L_LIMIT; reject before alignment.
+  if (L > FFT_L_LIMIT) return false;
   if (find_stockham) {
     int NFU_ALIGN_NUM = NFU_ALIGN_SIZE / sizeof(float);
     int max_nram_size = handle->nram_size + REM_FOR_STACK - 32 * 1024;
@@ -759,31 +489,34 @@ static bool findStockham(mluOpHandle_t handle, int &L, int &m, int &L_sub,
 }
 
 static bool findCooleyTukey(mluOpHandle_t handle, int &L, int &m, int &s) {
+  if (L > FFT_L_LIMIT) return false;
   int cal_unit = 14;
   int cal_unit_once =
       PAD_UP(L, NFU_ALIGN_SIZE / sizeof(float)) * cal_unit * sizeof(float);
 
-  // calculate s
-  s = m;
+  // Search without changing the caller's parameters on failure. In particular,
+  // a failed CT probe must preserve an already usable Stockham configuration.
+  int candidate_s = m;
+  bool found = false;
   if (cal_unit_once <= handle->nram_size) {
-    // split m
     for (int i = m; i >= 0; i--) {
       size_t space_use = pow(2, i) * cal_unit_once;
       if (space_use < handle->nram_size) {
-        s = i;
+        candidate_s = i;
+        found = true;
         break;
       }
     }
-  } else {
-    m = 0;
-    return -1;
   }
-  if (s == m) {
-    s--;
+  if (!found) {
+    return false;
+  }
+  if (candidate_s == m) {
+    candidate_s--;
   }
 
+  s = candidate_s;
   VLOG(5) << "m: " << m << ", L: " << L << ", s: " << s;
-
   return true;
 }
 
@@ -791,23 +524,17 @@ static bool findCooleyTukey(mluOpHandle_t handle, int &L, int &m, int &s) {
 int findFFTOptLimit(mluOpHandle_t handle, const int n, const int batch, int &m,
                     int &L, int &s, int &L_sub, bool &find_stockham) {
   initBasicParam(n, L, m);
-  int flag = 0;
-  int flag_stockham;
-  int flag_cooley_tukey;
-  flag_stockham = findStockham(handle, L, m, L_sub, find_stockham);
-  if (flag_stockham && batch > FFT_STOCK_BATCH_LIMIT &&
-      L > 30 * std::pow(2, m)) {
-    // FFT_STOCK_BATCH_LIMIT & L > 30 * 2^m : Numerical
-    // values derived from testing experience
-    flag_cooley_tukey = findCooleyTukey(handle, L, m, s);
-    // try Cooley-Tukey algo, which may has better performace
-    if (flag_cooley_tukey) {
-      flag = 1;  // Cooley-Tukey algo has better performance
+  const bool stockham_ok = findStockham(handle, L, m, L_sub, find_stockham);
+  if (stockham_ok) {
+    if (batch > FFT_STOCK_BATCH_LIMIT && L > 30 * std::pow(2, m)) {
+      // Keep the existing performance preference, but retain Stockham and its
+      // parameters if the optional CT search fails.
+      if (findCooleyTukey(handle, L, m, s)) {
+        return 1;
+      }
     }
+    return 0;
   }
-  if (!flag_stockham) {  // if cannot deal by Stockham algo, try Cooley-Tukey
-                         // algo
-    flag = findCooleyTukey(handle, L, m, s);
-  }
-  return flag;
+  // A boolean failure is not the Stockham strategy (0).
+  return findCooleyTukey(handle, L, m, s) ? 1 : -1;
 }

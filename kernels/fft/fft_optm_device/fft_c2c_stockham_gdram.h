@@ -39,7 +39,6 @@ __mlu_func__ void computeMutiStageOnchip(DT *input, DT *output, int *factors,
   int remain_num = total_num % taskDim;
 
   int8_t *nram_buf = nram_buffer + FFT_MAXFACTORS * sizeof(int);
-  int *nram_factors = (int *)nram_buffer;
 
   int t_len = repeat_num + ((remain_num > 0 && taskId < remain_num) ? 1 : 0);
   int t_start = taskId - remain_num <= 0 ? taskId * (repeat_num + 1)
@@ -59,7 +58,7 @@ __mlu_func__ void computeMutiStageOnchip(DT *input, DT *output, int *factors,
   int last_stage;
 
   int sram_offset = 0;
-  int *sram_factors = (int *)(sram_buffer + sram_offset);
+  // Preserve the existing SRAM table layout; factors arrive by kernel value.
   sram_offset += FFT_MAXFACTORS * sizeof(int);
   DT *sram_dftmtx = (DT *)(sram_buffer + sram_offset);
   sram_offset += DFT_TABLE_SIZE * sizeof(DT);
@@ -83,8 +82,6 @@ __mlu_func__ void computeMutiStageOnchip(DT *input, DT *output, int *factors,
   last_stage = (stage_count == 1);
 
   if (__is_mpu()) {
-    __memcpy_async(sram_factors, factors, FFT_MAXFACTORS * sizeof(int),
-                   GDRAM2SRAM);
     if (twiddles_size) {
       if (load_once_twiddles) {
         __memcpy_async(sram_twiddles, twiddles, twiddles_size * sizeof(DT),
@@ -119,9 +116,6 @@ __mlu_func__ void computeMutiStageOnchip(DT *input, DT *output, int *factors,
 
   __sync_cluster();
   if (__is_ipu()) {
-    __memcpy(nram_factors, sram_factors, FFT_MAXFACTORS * sizeof(int),
-             SRAM2NRAM);
-    factors = nram_factors;
     if (load_once_twiddles) twiddles = sram_twiddles;
   }
 
@@ -218,7 +212,6 @@ __mlu_func__ void computeMutiStageOnchipColumn(
   int remain_num = total_num % taskDim;
 
   int8_t *nram_buf = nram_buffer + FFT_MAXFACTORS * sizeof(int);
-  int *nram_factors = (int *)nram_buffer;
 
   int t_len = repeat_num + ((remain_num > 0 && taskId < remain_num) ? 1 : 0);
   int t_start = taskId - remain_num <= 0 ? taskId * (repeat_num + 1)
@@ -238,7 +231,7 @@ __mlu_func__ void computeMutiStageOnchipColumn(
   int last_stage;
 
   int sram_offset = 0;
-  int *sram_factors = (int *)(sram_buffer + sram_offset);
+  // Preserve the existing SRAM table layout; factors arrive by kernel value.
   sram_offset += FFT_MAXFACTORS * sizeof(int);
   DT *sram_dftmtx = (DT *)(sram_buffer + sram_offset);
   sram_offset += DFT_TABLE_SIZE * sizeof(DT);
@@ -259,8 +252,6 @@ __mlu_func__ void computeMutiStageOnchipColumn(
   last_stage = (stage_count == 1);
 
   if (__is_mpu()) {
-    __memcpy_async(sram_factors, factors, FFT_MAXFACTORS * sizeof(int),
-                   GDRAM2SRAM);
     if (twiddles_size) {
       if (load_once_twiddles) {
         __memcpy_async(sram_twiddles, twiddles, twiddles_size * sizeof(DT),
@@ -294,9 +285,6 @@ __mlu_func__ void computeMutiStageOnchipColumn(
 
   __sync_cluster();
   if (__is_ipu()) {
-    __memcpy(nram_factors, sram_factors, FFT_MAXFACTORS * sizeof(int),
-             SRAM2NRAM);
-    factors = nram_factors;
     if (load_once_twiddles) twiddles = sram_twiddles;
   }
 

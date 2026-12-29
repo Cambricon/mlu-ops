@@ -159,7 +159,6 @@ class fft_ExecFFT : public testing::Test {
     }
   }
 
- private:
   mluOpHandle_t handle_ = nullptr;
   mluOpFFTPlan_t fft_plan_ = nullptr;
   mluOpTensorDescriptor_t input_desc_ = nullptr;
@@ -215,6 +214,105 @@ TEST_F(fft_ExecFFT, BAD_PARAM_output_null) {
   } catch (const std::exception &e) {
     FAIL() << "MLUOPAPIGTEST: catched " << e.what() << " in fft_ExecFFT";
   }
+}
+
+class fft_PlanExecution : public fft_ExecFFT {
+ protected:
+  void SetUp() override {
+    setParam(true, true, false, false, false);
+    ASSERT_EQ(MLUOP_STATUS_SUCCESS, mluOpCreateTensorDescriptor(&input_desc_));
+    ASSERT_EQ(MLUOP_STATUS_SUCCESS, mluOpCreateTensorDescriptor(&output_desc_));
+  }
+
+  void TearDown() override {
+    destroy();
+    if (reserve_) {
+      EXPECT_EQ(cnrtSuccess, cnrtFree(reserve_));
+    }
+  }
+
+  void checkInPlace(bool inverse) {
+    // Two impulses with different amplitudes detect overwrites between batches.
+    const int n = 8;
+    const int width = n / 2 + 1;
+    const int pitch = 2 * width;
+    const int64_t real_dims[] = {2, n}, real_strides[] = {pitch, 1};
+    const int64_t complex_dims[] = {2, width}, complex_strides[] = {width, 1};
+    ASSERT_EQ(MLUOP_STATUS_SUCCESS,
+              mluOpSetTensorDescriptorEx_v2(
+                  inverse ? output_desc_ : input_desc_, MLUOP_LAYOUT_ARRAY,
+                  MLUOP_DTYPE_FLOAT, 2, real_dims, real_strides));
+    ASSERT_EQ(MLUOP_STATUS_SUCCESS,
+              mluOpSetTensorDescriptorEx_v2(
+                  inverse ? input_desc_ : output_desc_, MLUOP_LAYOUT_ARRAY,
+                  MLUOP_DTYPE_COMPLEX_FLOAT, 2, complex_dims, complex_strides));
+    ASSERT_EQ(MLUOP_STATUS_SUCCESS, mluOpSetTensorDescriptorOnchipDataType(
+                                        input_desc_, MLUOP_DTYPE_FLOAT));
+    size_t reserve_size = 0;
+    ASSERT_EQ(
+        MLUOP_STATUS_SUCCESS,
+        mluOpMakeFFTPlanMany(handle_, fft_plan_, input_desc_, output_desc_, 1,
+                             &n, &reserve_size, &workspace_size_));
+    ASSERT_EQ(cnrtSuccess, cnrtMalloc(&reserve_, reserve_size));
+    ASSERT_EQ(MLUOP_STATUS_SUCCESS,
+              mluOpSetFFTReserveArea(handle_, fft_plan_, reserve_));
+    if (workspace_size_) {
+      ASSERT_EQ(cnrtSuccess, cnrtMalloc(&workspace_, workspace_size_));
+    }
+    float data[2 * pitch] = {};
+    data[0] = 1;
+    data[pitch] = 2;
+    ASSERT_EQ(cnrtSuccess, cnrtMalloc(&input_, sizeof(data)));
+    ASSERT_EQ(cnrtSuccess,
+              cnrtMemcpy(input_, data, sizeof(data), cnrtMemcpyHostToDev));
+    ASSERT_EQ(MLUOP_STATUS_SUCCESS,
+              mluOpExecFFT(handle_, fft_plan_, input_, 1.0f, workspace_, input_,
+                           inverse ? 1 : 0));
+    ASSERT_EQ(cnrtSuccess, cnrtQueueSync(handle_->queue));
+    ASSERT_EQ(cnrtSuccess,
+              cnrtMemcpy(data, input_, sizeof(data), cnrtMemcpyDevToHost));
+    for (int b = 0; b < 2; ++b) {
+      for (int i = 0; i < (inverse ? n : pitch); ++i) {
+        const float expected = inverse || i % 2 == 0 ? b + 1 : 0;
+        EXPECT_NEAR(expected, data[b * pitch + i], 1e-5);
+      }
+    }
+  }
+
+  void *reserve_ = nullptr;
+};
+
+TEST_F(fft_PlanExecution, InPlaceR2C) { checkInPlace(false); }
+
+TEST_F(fft_PlanExecution, InPlaceC2R) { checkInPlace(true); }
+
+TEST_F(fft_PlanExecution, ReplanWithZeroBatch) {
+  const int n[] = {8, 8};
+  size_t reserve_size = 0;
+  // Reconfigure the same C2C plan with a batch-contiguous empty tensor.
+  for (int batch : {1, 0}) {
+    const int64_t dims[] = {batch, n[0], n[1]};
+    const int64_t strides[] = {1, n[1] * batch, batch};
+    for (auto desc : {input_desc_, output_desc_}) {
+      ASSERT_EQ(MLUOP_STATUS_SUCCESS,
+                mluOpSetTensorDescriptorEx_v2(desc, MLUOP_LAYOUT_ARRAY,
+                                              MLUOP_DTYPE_COMPLEX_FLOAT, 3,
+                                              dims, strides));
+    }
+    ASSERT_EQ(MLUOP_STATUS_SUCCESS, mluOpSetTensorDescriptorOnchipDataType(
+                                        input_desc_, MLUOP_DTYPE_FLOAT));
+    ASSERT_EQ(
+        MLUOP_STATUS_SUCCESS,
+        mluOpMakeFFTPlanMany(handle_, fft_plan_, input_desc_, output_desc_, 2,
+                             n, &reserve_size, &workspace_size_));
+  }
+  ASSERT_EQ(0u, workspace_size_);
+  ASSERT_GT(reserve_size, 0u);
+  ASSERT_EQ(cnrtSuccess, cnrtMalloc(&reserve_, reserve_size));
+  ASSERT_EQ(MLUOP_STATUS_SUCCESS,
+            mluOpSetFFTReserveArea(handle_, fft_plan_, reserve_));
+  EXPECT_EQ(MLUOP_STATUS_SUCCESS, mluOpExecFFT(handle_, fft_plan_, nullptr,
+                                               1.0f, nullptr, nullptr, 0));
 }
 
 }  // namespace mluopapitest

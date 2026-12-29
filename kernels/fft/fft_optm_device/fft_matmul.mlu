@@ -39,6 +39,8 @@ __mlu_func__ void computeConjMerge(DT *output, DT *input, const int len) {
   int remain_num = total_num % taskDim;
 
   int t_len = repeat_num + ((remain_num > 0 && taskId < remain_num) ? 1 : 0);
+  // Idle IPUs have no local pipeline work and must not divide by zero.
+  if (t_len == 0) return;
   int t_start = taskId - remain_num <= 0 ? taskId * (repeat_num + 1)
                                          : (remain_num * (repeat_num + 1) +
                                             (taskId - remain_num) * repeat_num);
@@ -140,6 +142,8 @@ __mlu_func__ void computeBatchConjMerge(DT *output, DT *input, const int len,
   int remain_num = total_num % taskDim;
 
   int t_len = repeat_num + ((remain_num > 0 && taskId < remain_num) ? 1 : 0);
+  // Idle IPUs have no local pipeline work and must not divide by zero.
+  if (t_len == 0) return;
   int t_start = taskId - remain_num <= 0 ? taskId * (repeat_num + 1)
                                          : (remain_num * (repeat_num + 1) +
                                             (taskId - remain_num) * repeat_num);
@@ -250,6 +254,8 @@ __mlu_func__ void computeBatchConjMergeR2C(DT *output, DT *input, const int len,
   int remain_num = total_num % taskDim;
 
   int t_len = repeat_num + ((remain_num > 0 && taskId < remain_num) ? 1 : 0);
+  // Idle IPUs have no local pipeline work and must not divide by zero.
+  if (t_len == 0) return;
   int t_start = taskId - remain_num <= 0 ? taskId * (repeat_num + 1)
                                          : (remain_num * (repeat_num + 1) +
                                             (taskId - remain_num) * repeat_num);
@@ -364,6 +370,8 @@ __mlu_func__ void computeBatchConjMergeC2R(DT *output, DT *input, const int len,
   int remain_num = total_num % taskDim;
 
   int t_len = repeat_num + ((remain_num > 0 && taskId < remain_num) ? 1 : 0);
+  // Idle IPUs have no local pipeline work and must not divide by zero.
+  if (t_len == 0) return;
   int t_start = taskId - remain_num <= 0 ? taskId * (repeat_num + 1)
                                          : (remain_num * (repeat_num + 1) +
                                             (taskId - remain_num) * repeat_num);

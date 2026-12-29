@@ -1,0 +1,212 @@
+/*************************************************************************
+ * Copyright (C) [2024] by Cambricon, Inc.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included
+ * in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+ * OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ * IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ * CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+ * TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+ * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *************************************************************************/
+
+#include <cstring>
+#include "mlu.h"
+#include "kernels/fft/fft.h"
+#include "kernels/fft/fft_optm_device/fft_generate_dft.h"
+
+__nram__ unsigned char nram_buffer[MAX_NRAM_SIZE];
+
+// Distribute the concatenated rows of all matrices across IPUs. For C2C the
+// inverse table is the conjugate of the forward table.
+__mlu_global__ void MLUKernelGenerateDftTable(FFTKernelFactors factors,
+                                              float *output, int direction,
+                                              float *inverse) {
+  if (__is_mpu()) return;
+  constexpr int header_bytes =
+      (MAX_DFT_MATRIX_NR + 1) * sizeof(dft_table_entry);
+  static_assert(header_bytes <= NFU_ALIGN_SIZE, "DFT header too large");
+  auto *table = reinterpret_cast<dft_table_entry *>(nram_buffer);
+  const int matrix_count = buildFFTDftTable(factors, table);
+  if (taskId == 0) {
+    for (int i = matrix_count; i <= MAX_DFT_MATRIX_NR; ++i) {
+      table[i].radix = -1;
+      table[i].offset = -1;
+    }
+    // Complete the NRAM header writes before IO reads the table.
+    __sync();
+    __memcpy_async(output, table, header_bytes, NRAM2GDRAM);
+    if (inverse) __memcpy_async(inverse, table, header_bytes, NRAM2GDRAM);
+  }
+
+  constexpr int width = FFT_MAX_SMALL_RADIX;
+  auto *indices = reinterpret_cast<int32_t *>(nram_buffer + NFU_ALIGN_SIZE);
+  float *tiles = reinterpret_cast<float *>(indices + width);
+  const float sign = direction == FFT_FORWARD ? -1.0f : 1.0f;
+  int row = taskId;
+  for (int i = 0; i < matrix_count; ++i) {
+    const int radix = table[i].radix;
+    if (row < radix) {
+      const int stride = PAD_UP(radix, 64 / sizeof(float));
+      const int plane = radix * stride;
+      const int bytes = stride * sizeof(float);
+      const int base = 2 * table[i].offset;
+      const int count = (radix - row + taskDim - 1) / taskDim;
+      const uint32_t reciprocal = UINT32_MAX / radix;
+      const float scale = sign * 2.0f * static_cast<float>(FFT_PI) / radix;
+      __bang_incseq(indices, radix);
+      if (stride != radix) __bang_write_value(tiles, 6 * width, 0.0f);
+      for (int j = 0; j <= count; ++j) {
+        const int ping = j & 1;
+        const int pong = ping ^ 1;
+        // Step 1: store the previous row.
+        if (j > 0) {
+          const int offset = base + (row + (j - 1) * taskDim) * stride;
+          float *real = tiles + pong * 3 * width;
+          __memcpy_async(output + offset, real, bytes, NRAM2GDRAM);
+          __memcpy_async(output + offset + plane, real + width, bytes,
+                         NRAM2GDRAM);
+          if (inverse) {
+            __memcpy_async(inverse + offset, real, bytes, NRAM2GDRAM);
+            __memcpy_async(inverse + offset + plane, real + 2 * width, bytes,
+                           NRAM2GDRAM);
+          }
+        }
+        // Step 0: compute the current row.
+        if (j < count) {
+          float *real = tiles + ping * 3 * width;
+          generateFFTDftRow(radix, reciprocal, row + j * taskDim, radix, scale,
+                            indices, real, real + width);
+          if (inverse) {
+            __bang_mul_scalar(real + 2 * width, real + width, -1.0f, radix);
+          }
+        }
+        __sync();
+      }
+      row += count * taskDim;
+    }
+    row -= radix;
+  }
+  if (matrix_count == 0) __sync_io();
+}
+
+// Ports of fftGenerateDftMatrixKernelNoPad, fftGenerateHalfDftMatrixKernelNoPad
+// and fftGenerateC2RDftMatrixKernelNoPad. Dense tables have no table header.
+template <typename DT>
+__mlu_global__ void MLUKernelGenerateDenseDft(int radix, FFTDftMatrixMode mode,
+                                              int direction, DT *output) {
+  if (__is_mpu()) return;
+  const bool is_c2r = mode == FFT_DFT_C2R;
+  const int rows = mode == FFT_DFT_R2C ? FFT_HALF(radix) : radix;
+  if (taskId >= rows) return;
+  const int columns = is_c2r ? FFT_HALF(radix) : radix;
+  const int stride = PAD_UP(columns, NFU_ALIGN_SIZE / sizeof(DT));
+  auto *indices = reinterpret_cast<int32_t *>(nram_buffer);
+  float *real_weights = reinterpret_cast<float *>(indices + stride);
+  float *imag_weights = real_weights + stride;
+  float *tiles = imag_weights + stride;
+  DT *converted = reinterpret_cast<DT *>(tiles + 4 * stride);
+  constexpr bool is_half = sizeof(DT) == sizeof(half);
+  if (is_half && stride != columns) {
+    __bang_write_value(tiles, 4 * stride, 0.0f);
+  }
+  __bang_incseq(indices, columns);
+  const uint32_t reciprocal = UINT32_MAX / radix;
+  const float sign = direction == FFT_FORWARD ? -1.0f : 1.0f;
+  const float scale = sign * 2.0f * static_cast<float>(FFT_PI) / radix;
+  if (is_c2r) {
+    __bang_int322float(tiles, indices, columns, 0);
+    prepareFFTC2RWeights(radix, columns, tiles, real_weights, imag_weights);
+  }
+  const int row_pitch = is_c2r ? 2 * columns : columns;
+  const int imag_offset = is_c2r ? columns : rows * columns;
+  const int count = (rows - taskId + taskDim - 1) / taskDim;
+  for (int i = 0; i <= count; ++i) {
+    const int ping = i & 1;
+    const int pong = ping ^ 1;
+    // Step 1: store the previous row.
+    if (i > 0) {
+      DT *src = is_half ? converted + pong * 2 * stride
+                        : reinterpret_cast<DT *>(tiles + pong * 2 * stride);
+      DT *dst = output + (taskId + (i - 1) * taskDim) * row_pitch;
+      __memcpy_async(dst, src, columns * sizeof(DT), NRAM2GDRAM);
+      __memcpy_async(dst + imag_offset, src + stride, columns * sizeof(DT),
+                     NRAM2GDRAM);
+    }
+    // Step 0: compute the current row.
+    if (i < count) {
+      float *real = tiles + ping * 2 * stride;
+      float *imag = real + stride;
+      generateFFTDftRow(radix, reciprocal, taskId + i * taskDim, columns, scale,
+                        indices, real, imag);
+      if (is_c2r) {
+        __bang_mul(real, real, real_weights, columns);
+        __bang_mul(imag, imag, imag_weights, columns);
+      }
+      if (is_half) {
+        DT *dst = converted + ping * 2 * stride;
+        __bang_float2half_rn(reinterpret_cast<half *>(dst), real, 2 * stride);
+      }
+    }
+    __sync();
+  }
+}
+
+mluOpStatus_t kernelGenerateDftTable(mluOpHandle_t handle, const int *factors,
+                                     void *output, int direction,
+                                     void *inverse) {
+  FFTKernelFactors args;
+  std::memcpy(args.factors, factors, sizeof(args.factors));
+
+  cnrtDim3_t k_dim;
+  k_dim.x = handle->core_num_per_cluster;
+  k_dim.y = mluop::runtime::getClusterLimitCapability(handle);
+  k_dim.z = 1;
+  cnrtFunctionType_t k_type = cnrtFuncTypeUnion1;
+
+  KERNEL_CHECK(
+      (MLUKernelGenerateDftTable<<<k_dim, k_type, handle->queue>>>(
+          args, static_cast<float *>(output), direction,
+          static_cast<float *>(inverse))));
+  return MLUOP_STATUS_SUCCESS;
+}
+
+mluOpStatus_t kernelGenerateDenseDft(mluOpHandle_t handle, int radix,
+                                     FFTDftMatrixMode mode, int direction,
+                                     mluOpDataType_t dtype, void *output) {
+  // MANY_DIST1_2D is selected only when both dimensions are less than 200.
+  if (radix < 1 || radix >= 200 ||
+      (mode != FFT_DFT_FULL && mode != FFT_DFT_R2C && mode != FFT_DFT_C2R)) {
+    return MLUOP_STATUS_NOT_SUPPORTED;
+  }
+
+  cnrtDim3_t k_dim;
+  k_dim.x = handle->core_num_per_cluster;
+  k_dim.y = mluop::runtime::getClusterLimitCapability(handle);
+  k_dim.z = 1;
+  cnrtFunctionType_t k_type = cnrtFuncTypeUnion1;
+
+  if (dtype == MLUOP_DTYPE_FLOAT) {
+    KERNEL_CHECK((MLUKernelGenerateDenseDft<float>
+                  <<<k_dim, k_type, handle->queue>>>(
+                      radix, mode, direction, static_cast<float *>(output))));
+  } else if (dtype == MLUOP_DTYPE_HALF) {
+    KERNEL_CHECK((MLUKernelGenerateDenseDft<half>
+                  <<<k_dim, k_type, handle->queue>>>(
+                      radix, mode, direction, static_cast<half *>(output))));
+  } else {
+    return MLUOP_STATUS_NOT_SUPPORTED;
+  }
+  return MLUOP_STATUS_SUCCESS;
+}

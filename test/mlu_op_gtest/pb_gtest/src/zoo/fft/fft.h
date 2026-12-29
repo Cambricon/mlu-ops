@@ -31,7 +31,7 @@ namespace mluoptest {
 class FftExecutor : public Executor {
  public:
   FftExecutor() {}
-  ~FftExecutor() {}
+  ~FftExecutor() override;
 
   void paramCheck() override;
   void workspaceMalloc() override;
@@ -42,7 +42,7 @@ class FftExecutor : public Executor {
   std::set<Evaluator::Formula> getCriterionsUse() const override;
 
  private:
-  mluOpFFTPlan_t fft_plan_;
+  mluOpFFTPlan_t fft_plan_ = nullptr;
   size_t reservespace_size_ = 0, workspace_size_ = 0;
   void *reservespace_addr_ = nullptr;
   void *workspace_addr_ = nullptr;

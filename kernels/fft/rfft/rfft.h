@@ -26,7 +26,8 @@
 #include <string>
 #include "kernels/fft/fft.h"
 
-mluOpStatus_t makeRFFT1dPolicy(mluOpHandle_t handle, mluOpFFTPlan_t fft_plan);
+mluOpStatus_t computeR2C1DMatmulResourceSize(mluOpHandle_t handle,
+                                             mluOpFFTPlan_t fft_plan);
 
 mluOpStatus_t setRFFT1dReserveArea(mluOpHandle_t handle,
                                    mluOpFFTPlan_t fft_plan,
