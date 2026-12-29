@@ -63,14 +63,19 @@ BEGIN_LOG_NAMESPACE
 namespace {
 
 using EnginePtr = std::shared_ptr<LogEngine>;
+#ifdef __cpp_lib_atomic_shared_ptr
+using EngineSlot = std::atomic<EnginePtr>;
+#else
+using EngineSlot = EnginePtr;  // C++17 的 shared_ptr 原子重载。
+#endif
 
 struct StopLogAcquisition {
-  EnginePtr* slot;
+  EngineSlot* slot;
 
   ~StopLogAcquisition() noexcept {
-    // exchange 之后 acquire() 只能读到空指针。先更新宏使用的标志，再释放旧引用。
-    auto retired = std::atomic_exchange(slot, EnginePtr{});
+    // acquire() 读到空指针后，同一线程再读存活标志必为 0。
     g_log_engine_alive_flag.store(0, std::memory_order_relaxed);
+    std::atomic_exchange(slot, EnginePtr{});
   }
 };
 
@@ -329,12 +334,12 @@ class FileSink final : public spdlog::sinks::base_sink<std::mutex> {
 };
 
 std::shared_ptr<LogEngine> LogEngine::acquire() {
-  static EnginePtr* const slot = [] {
-    // 更晚的静态析构函数仍可能调用 acquire()，保留空的 shared_ptr 存储。
+  static EngineSlot* const slot = [] {
+    // 更晚的静态析构函数仍可能调用 acquire()，保留已清空的槽位。
     // 将 stop 放在一次性初始化中，避免这些调用经过已析构的局部静态对象。
-    alignas(EnginePtr) static std::byte storage[sizeof(EnginePtr)];
+    alignas(EngineSlot) static std::byte storage[sizeof(EngineSlot)];
     auto* p = ::new (storage)
-        EnginePtr(new LogEngine, [](LogEngine* e) { delete e; });
+        EngineSlot(EnginePtr(new LogEngine, [](LogEngine* e) { delete e; }));
     static StopLogAcquisition stop{p};
     return p;
   }();
@@ -474,7 +479,7 @@ LogMessage::LogMessage(std::string file, int line, Severity severity)
     : file_(file), line_(line), severity_(severity) {}
 
 LogMessage::~LogMessage() {
-  // 流式日志只看全局等级，提前过滤可避免获取引擎锁和复制正文。
+  // 流式日志按全局等级提前过滤，跳过 acquire() 和正文复制。
   if (!LogEngine::shouldLog(severity_)) {
     return;
   }

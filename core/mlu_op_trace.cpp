@@ -23,6 +23,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <chrono>  // NOLINT
@@ -325,6 +326,8 @@ static int __attribute__((unused)) enable_flag =
 
 static void __attribute__((destructor(105))) mluOpTraceLibDestructor() {
 #if DEBUG
-  LOG_DEBUG1("mluop_trace fini");
+  // This unload hook can run after C++ static destructors have finished.
+  std::puts("mluop_trace fini");
+  std::fflush(stdout);
 #endif
 }
