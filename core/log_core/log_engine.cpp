@@ -42,6 +42,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -49,10 +50,10 @@
 #include <iterator>
 #include <memory>
 #include <mutex>  // NOLINT(build/c++11)
+#include <new>
 #include <sstream>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 
 #include "core/tool.h"
@@ -61,13 +62,14 @@ BEGIN_LOG_NAMESPACE
 
 namespace {
 
-// 退出期间仍可能调用 acquire()，此时锁必须可用。
-std::mutex engine_mutex;
-static_assert(std::is_trivially_destructible_v<decltype(engine_mutex)>);
+using EnginePtr = std::shared_ptr<LogEngine>;
 
 struct StopLogAcquisition {
-  ~StopLogAcquisition() {
-    std::lock_guard<std::mutex> lock(engine_mutex);
+  EnginePtr* slot;
+
+  ~StopLogAcquisition() noexcept {
+    // exchange 之后 acquire() 只能读到空指针。先更新宏使用的标志，再释放旧引用。
+    auto retired = std::atomic_exchange(slot, EnginePtr{});
     g_log_engine_alive_flag.store(0, std::memory_order_relaxed);
   }
 };
@@ -327,14 +329,16 @@ class FileSink final : public spdlog::sinks::base_sink<std::mutex> {
 };
 
 std::shared_ptr<LogEngine> LogEngine::acquire() {
-  std::lock_guard<std::mutex> lock(engine_mutex);
-  if (!logEngineAlive()) return {};
-
-  static const std::shared_ptr<LogEngine> engine(
-      new LogEngine, [](LogEngine* p) { delete p; });
-  // stop 后构造，退出时先关闭入口，再释放单例引用。
-  static StopLogAcquisition stop;
-  return engine;
+  static EnginePtr* const slot = [] {
+    // 更晚的静态析构函数仍可能调用 acquire()，保留空的 shared_ptr 存储。
+    // 将 stop 放在一次性初始化中，避免这些调用经过已析构的局部静态对象。
+    alignas(EnginePtr) static std::byte storage[sizeof(EnginePtr)];
+    auto* p = ::new (storage)
+        EnginePtr(new LogEngine, [](LogEngine* e) { delete e; });
+    static StopLogAcquisition stop{p};
+    return p;
+  }();
+  return std::atomic_load(slot);
 }
 
 LogEngine::LogEngine() : color_print_(getBoolEnvVar(kEnvColorPrint, true)) {
