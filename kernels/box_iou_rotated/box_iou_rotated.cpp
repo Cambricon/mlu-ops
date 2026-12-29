@@ -112,7 +112,7 @@ mluOpBoxIouRotated(mluOpHandle_t handle, const int mode, const bool aligned,
   if (box1_desc->getDimIndex(box1_desc->getDim() - 1) != SINGLE_BOX_DIM &&
       box1_desc->getDimIndex(0) != 0) {
     LOG(ERROR)
-        << "[mluOpBoxIouRotated] Check failed: The Boxes' last dimenstion "
+        << "[mluOpBoxIouRotated] Check failed: The Boxes' last dimension "
            "should be 5 or "
         << "the first dimension should be 0. But now box1's last dimension is "
         << box1_desc->getDimIndex(box1_desc->getDim() - 1)
@@ -122,7 +122,7 @@ mluOpBoxIouRotated(mluOpHandle_t handle, const int mode, const bool aligned,
   if (box2_desc->getDimIndex(box2_desc->getDim() - 1) != SINGLE_BOX_DIM &&
       box2_desc->getDimIndex(0) != 0) {
     LOG(ERROR)
-        << "[mluOpBoxIouRotated] Check failed: The Boxes' last dimenstion "
+        << "[mluOpBoxIouRotated] Check failed: The Boxes' last dimension "
            "should be 5 or "
         << "the first dimension should be 0. But now box2's last dimension is "
         << box2_desc->getDimIndex(box2_desc->getDim() - 1)

@@ -41,7 +41,7 @@ namespace {
 static int ParseInteger(const char* str, size_t size) {
   // Ideally we would use env_var / safe_strto64, but it is
   // hard to use here without pulling in a lot of dependencies,
-  // so we use std:istringstream instead
+  // so we use std::istringstream instead
   std::string integer_str(str, size);
   std::istringstream ss(integer_str);
   int level = 0;
@@ -110,7 +110,7 @@ class VmoduleMap
 };
 
 // Returns a mapping from module name to VLOG level, derived from the
-// MLUOP_CPP_VMOUDLE environment variable; ownership is transferred to the
+// MLUOP_CPP_VMODULE environment variable; ownership is transferred to the
 // caller.
 VmoduleMap* VmodulesMapFromEnv() {
   // The value of the env var is supposed to be of the form:

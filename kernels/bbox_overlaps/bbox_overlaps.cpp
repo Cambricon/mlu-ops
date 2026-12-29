@@ -86,7 +86,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpBboxOverlaps(
   if (bbox1_desc->getDimIndex(bbox1_desc->getDim() - 1) != 4 &&
       bbox1_desc->getDimIndex(0) != 0) {
     LOG(ERROR)
-        << "[mluOpBboxOverlaps] Check failed: The Boxes' last dimenstion "
+        << "[mluOpBboxOverlaps] Check failed: The Boxes' last dimension "
            "should be 4 or "
         << "the first dimension should be 0. But now bbox1's last dimension is "
         << bbox1_desc->getDimIndex(bbox1_desc->getDim() - 1)
@@ -97,7 +97,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpBboxOverlaps(
   if (bbox2_desc->getDimIndex(bbox2_desc->getDim() - 1) != 4 &&
       bbox2_desc->getDimIndex(0) != 0) {
     LOG(ERROR)
-        << "[mluOpBboxOverlaps] Check failed: The Boxes' last dimenstion "
+        << "[mluOpBboxOverlaps] Check failed: The Boxes' last dimension "
            "should  be 4 or "
         << "the first dimension should be 0. But now bbox2's last dimension is "
         << bbox2_desc->getDimIndex(bbox2_desc->getDim() - 1)
