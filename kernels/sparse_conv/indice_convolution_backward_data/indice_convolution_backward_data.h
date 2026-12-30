@@ -25,6 +25,15 @@
 
 #include "core/tensor.h"
 
+struct SmallIndiceGradParams {
+  int rows_in, rows_out, dxc, dyc, offsets, hwcn;
+  int counts[16];
+};
+
+mluOpStatus_t MLUOP_WIN_API KernelSmallIndiceGrad(
+    cnrtDim3_t dim, cnrtQueue_t queue, const void *dy, const void *filters,
+    const void *pairs, void *dx, SmallIndiceGradParams params);
+
 inline int getMaxNumInArray(const int64_t arr[], const int num) {
   int max_num = (int)(arr[0]);
   for (int i = 1; i < num; ++i) {
