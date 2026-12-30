@@ -108,11 +108,6 @@ struct EarlyLogger {
     return mode == Mode::kCallback || mode == Mode::kNoCallback;
   }
 
-  bool expectsNoEngine() const {
-    return mode == Mode::kFilteredOnly || mode == Mode::kDisableFileOnly ||
-           mode == Mode::kClearCallbackOnly;
-  }
-
   void pause() {
     entered.set_value();
     waitFor(resume_future);
@@ -121,14 +116,13 @@ struct EarlyLogger {
   ~EarlyLogger() {
     // 此时入口应已关闭（在途模式下工作线程仍持有引擎）。
     checkClosed();
+    if (mluop::log::LogEngine::acquire() != nullptr) {
+      std::fputs("LogEngine still accessible after shutdown\n", stderr);
+      std::abort();
+    }
     if (hasWorker()) {
       resume.set_value();
       worker.join();
-    } else if (mluop::log::LogEngine::acquire() != nullptr ||
-               mluop::log::LogEngine::tryAcquireExisting() != nullptr) {
-      std::fputs("LogEngine was created or still accessible after shutdown\n",
-                 stderr);
-      std::abort();
     }
 
     // 配置调用应被忽略，保留原文件内容和日志等级。
@@ -217,9 +211,9 @@ int main(int argc, char** argv) {
       // 仅创建引擎、不初始化日志等级；退出期 LOG_INFO/maxLogLevel 不得触发 UB。
       expectStatus("disable color", mluOpSetLogColorPrint(0));
     }
-    if (early.expectsNoEngine() &&
-        mluop::log::LogEngine::tryAcquireExisting() != nullptr) {
-      std::fputs("LogEngine unexpectedly initialized\n", stderr);
+    const bool expect_initialized = early.mode == EarlyLogger::Mode::kColorOnly;
+    if (mluop::log::LogEngine::isInitializedForTest() != expect_initialized) {
+      std::fprintf(stderr, "Unexpected LogEngine state for %s\n", argv[1]);
       std::abort();
     }
     return 0;

@@ -402,19 +402,8 @@ LogEngine::Lease LogEngine::acquire() {
   return Lease(engine);
 }
 
-LogEngine::Lease LogEngine::tryAcquireExisting() {
-  const std::uint64_t prev =
-      g_gate_state.fetch_add(1, std::memory_order_acquire);
-  if (LOG_PREDICT_FALSE((prev & kGateClosedBit) != 0)) {
-    releaseGateRef();
-    return nullptr;
-  }
-  LogEngine* engine = g_engine.load(std::memory_order_acquire);
-  if (engine == nullptr) {
-    releaseGateRef();
-    return nullptr;
-  }
-  return Lease(engine);
+bool LogEngine::isInitializedForTest() noexcept {
+  return g_engine.load(std::memory_order_relaxed) != nullptr;
 }
 
 void LogEngine::disableLogFileConfig() {

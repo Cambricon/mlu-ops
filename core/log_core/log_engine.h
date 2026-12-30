@@ -146,8 +146,8 @@ class LogEngine {
 
   // 返回引擎的活跃租约，入口关闭后返回空指针。
   static Lease acquire();
-  // 仅当引擎已初始化且入口未关闭时返回租约，否则返回空指针（不触发初始化）。
-  static Lease tryAcquireExisting();
+  // 供测试读取当前是否已发布引擎。
+  static bool isInitializedForTest() noexcept;
   // 注册退出期关闭守卫，不构造引擎、不读取日志环境变量。
   static void registerShutdown();
   // 禁用日志文件落盘；入口已关闭或引擎未初始化时不构造引擎。
