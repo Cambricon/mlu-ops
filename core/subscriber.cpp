@@ -44,7 +44,6 @@ constexpr std::uint64_t kPubGateRefMask = kPubGateClosedBit - 1;
 
 std::atomic<std::uint64_t> g_pub_gate_state{0};
 std::atomic<Publisher *> g_publisher{nullptr};
-std::atomic<bool> g_pub_shutdown_registered{false};
 
 std::mutex &pubInitMutex() {
   alignas(std::mutex) static std::byte storage[sizeof(std::mutex)];
@@ -64,7 +63,6 @@ void Publisher::releaseGateRef() noexcept {
 }
 
 void Publisher::closeAcquisition() noexcept {
-  g_pub_shutdown_registered.store(true, std::memory_order_release);
   const std::uint64_t prev =
       g_pub_gate_state.fetch_or(kPubGateClosedBit, std::memory_order_acq_rel);
   if ((prev & kPubGateClosedBit) == 0 && (prev & kPubGateRefMask) == 0) {
@@ -79,17 +77,15 @@ void Publisher::Releaser::operator()(Publisher *pub) const noexcept {
 }
 
 void Publisher::registerShutdown() {
-  if (g_pub_shutdown_registered.load(std::memory_order_acquire) ||
-      (g_pub_gate_state.load(std::memory_order_acquire) & kPubGateClosedBit) !=
-          0) {
-    return;
-  }
-  struct StopPublisher {
-    ~StopPublisher() noexcept { Publisher::closeAcquisition(); }
-  };
-  static StopPublisher stop;
-  (void)stop;
-  g_pub_shutdown_registered.store(true, std::memory_order_release);
+  static const bool registered = [] {
+    struct StopPublisher {
+      ~StopPublisher() noexcept { Publisher::closeAcquisition(); }
+    };
+    static StopPublisher stop;
+    (void)stop;
+    return true;
+  }();
+  (void)registered;
 }
 
 Publisher::Lease Publisher::acquire() {
