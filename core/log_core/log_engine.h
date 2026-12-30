@@ -152,6 +152,8 @@ class LogEngine {
   static void registerShutdown();
   // 禁用日志文件落盘；入口已关闭或引擎未初始化时不构造引擎。
   static void disableLogFileConfig();
+  // 清空日志回调；入口已关闭或引擎未初始化时不构造引擎。
+  static void clearLogCallbackConfig();
 
   LogEngine(const LogEngine &) = delete;
   LogEngine &operator=(const LogEngine &) = delete;
@@ -375,8 +377,8 @@ END_LOG_NAMESPACE
                 LOG_PREDICT_FALSE(                                           \
                     ::LOG_CORE_NAMESPACE::LogEngine::globalMayPass(          \
                         log_core_sev))) &&                                   \
-               ::LOG_CORE_NAMESPACE::LogEngine::shouldLog(log_core_sev) &&   \
-               ::LOG_CORE_NAMESPACE::logEngineAlive()) {                     \
+               ::LOG_CORE_NAMESPACE::logEngineAlive() &&                     \
+               ::LOG_CORE_NAMESPACE::LogEngine::shouldLog(log_core_sev)) {   \
       ::LOG_CORE_NAMESPACE::LogEngine::EmitFmt(                              \
           log_core_sev, __FILE__, __LINE__, first, ##__VA_ARGS__);           \
     }                                                                        \

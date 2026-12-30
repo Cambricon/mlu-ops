@@ -223,21 +223,9 @@ class mluOpTrace {
   }
 
   ~mluOpTrace() {
-    dumpTraceData();
     mluOpInternalUnsubscribe(kernel_ctx_);
     mluOpInternalUnsubscribe(api_ctx_);
-  }
-
-  void subscribeTraceKernel() {
-    mluOpInternalSubscribe(MLUOP_EVENT_CNRT_INVOKE_KERNEL,
-                           (mluOpInternalHandler_t)traceKernel, nullptr,
-                           &kernel_ctx_);
-  }
-
-  void subscribeTraceApi() {
-    mluOpInternalSubscribe(MLUOP_EVENT_MLUOP_API,
-                           (mluOpInternalHandler_t)traceApi, nullptr,
-                           &api_ctx_);
+    dumpTraceData();
   }
 
   static int enable(uint32_t config) {
@@ -247,12 +235,22 @@ class mluOpTrace {
       VLOG(7) << "MLUOP Trace enabled";
     }
     if (config) {
-      // Register log shutdown before constructing the trace singleton so
-      // ~mluOpTrace() can still log write errors, without eagerly constructing
-      // LogEngine (and freezing log env vars) before main().
+      // Register log shutdown and subscribe (initializing Publisher) before
+      // constructing the trace singleton, so LIFO exit unsubscribes before
+      // ~Publisher() (no spurious "forgot unsubscribe" warning) and logs write
+      // errors before log shutdown without eagerly initializing LogEngine.
       mluop::log::LogEngine::registerShutdown();
-      getInstance().subscribeTraceKernel();
-      getInstance().subscribeTraceApi();
+      mluOpSubscriber_t kernel_ctx{};
+      mluOpSubscriber_t api_ctx{};
+      mluOpInternalSubscribe(MLUOP_EVENT_CNRT_INVOKE_KERNEL,
+                             (mluOpInternalHandler_t)traceKernel, nullptr,
+                             &kernel_ctx);
+      mluOpInternalSubscribe(MLUOP_EVENT_MLUOP_API,
+                             (mluOpInternalHandler_t)traceApi, nullptr,
+                             &api_ctx);
+      auto &instance = getInstance();
+      instance.kernel_ctx_ = kernel_ctx;
+      instance.api_ctx_ = api_ctx;
     }
     if (config & TRACE_KERNEL) {
       getInstance().trace_kernel_enabled = true;

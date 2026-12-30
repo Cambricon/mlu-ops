@@ -57,9 +57,7 @@ mluOpStatus_t MLUOP_WIN_API mluOpSetLogFile(const char* file_name) {
 
 mluOpStatus_t MLUOP_WIN_API mluOpSetLogCallback(MluOpLogCallback callback) {
   if (callback == nullptr) {
-    if (auto engine = mluop::log::LogEngine::tryAcquireExisting()) {
-      engine->setLogCallback(nullptr);
-    }
+    mluop::log::LogEngine::clearLogCallbackConfig();
     return MLUOP_STATUS_SUCCESS;
   }
   if (auto engine = mluop::log::LogEngine::acquire()) {

@@ -51,6 +51,7 @@
 #include <iterator>
 #include <memory>
 #include <mutex>  // NOLINT(build/c++11)
+#include <new>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -72,6 +73,14 @@ constexpr std::uint64_t kGateRefMask = kGateClosedBit - 1;
 std::atomic<std::uint64_t> g_gate_state{0};
 std::atomic<LogEngine*> g_engine{nullptr};
 std::atomic<bool> g_default_log_file_disabled{false};
+std::atomic<bool> g_shutdown_registered{false};
+
+// 仅用于冷路径同步首次引擎构造/发布与未初始化禁用落盘；热路径完全无锁。
+std::mutex& initMutex() {
+  alignas(std::mutex) static std::byte storage[sizeof(std::mutex)];
+  static std::mutex* const mutex = ::new (storage) std::mutex();
+  return *mutex;
+}
 
 constexpr auto kLogModules = projectLogModules<Severity>();
 
@@ -337,8 +346,9 @@ void LogEngine::releaseGateRef() noexcept {
 }
 
 void LogEngine::closeAcquisition() noexcept {
-  // 先清宏层存活标志再置关闭位：acquire() 读到关闭位返回空后，
-  // 同一线程再读存活标志必为 0。
+  // 先清宏层存活标志并标记守卫已关闭，再原子置关闭位：
+  // acquire() 读到关闭位返回空后，同一线程再读存活标志必为 0。
+  g_shutdown_registered.store(true, std::memory_order_release);
   g_log_engine_alive_flag.store(0, std::memory_order_relaxed);
   const std::uint64_t prev =
       g_gate_state.fetch_or(kGateClosedBit, std::memory_order_acq_rel);
@@ -354,11 +364,18 @@ void LogEngine::Releaser::operator()(LogEngine* engine) const noexcept {
 }
 
 void LogEngine::registerShutdown() {
+  // 守卫已注册或入口已关闭时直接返回，避免退出期间控制流再次经过已析构的
+  // 块级静态对象（C++17 [basic.start.term]/4 未定义行为）。
+  if (g_shutdown_registered.load(std::memory_order_acquire) ||
+      (g_gate_state.load(std::memory_order_acquire) & kGateClosedBit) != 0) {
+    return;
+  }
   struct StopLogAcquisition {
     ~StopLogAcquisition() noexcept { LogEngine::closeAcquisition(); }
   };
   static StopLogAcquisition stop;
   (void)stop;
+  g_shutdown_registered.store(true, std::memory_order_release);
 }
 
 LogEngine::Lease LogEngine::acquire() {
@@ -372,12 +389,13 @@ LogEngine::Lease LogEngine::acquire() {
   if (LOG_PREDICT_FALSE(engine == nullptr)) {
     try {
       registerShutdown();
-      static LogEngine* const instance = [] {
+      std::lock_guard<std::mutex> lock(initMutex());
+      engine = g_engine.load(std::memory_order_relaxed);
+      if (engine == nullptr) {
         auto* created = new LogEngine();
         g_engine.store(created, std::memory_order_release);
-        return created;
-      }();
-      engine = instance;
+        engine = created;
+      }
     } catch (...) {
       releaseGateRef();
       throw;
@@ -408,9 +426,30 @@ void LogEngine::disableLogFileConfig() {
     releaseGateRef();
     return;
   }
-  g_default_log_file_disabled.store(true, std::memory_order_release);
-  if (LogEngine* engine = g_engine.load(std::memory_order_acquire)) {
+  registerShutdown();
+  LogEngine* engine = g_engine.load(std::memory_order_acquire);
+  if (engine == nullptr) {
+    // 与首次引擎构造/发布互斥，防止返回成功后才发布已启用落盘的引擎。
+    std::lock_guard<std::mutex> lock(initMutex());
+    g_default_log_file_disabled.store(true, std::memory_order_release);
+    engine = g_engine.load(std::memory_order_relaxed);
+  }
+  if (engine != nullptr) {
     engine->disableLogFile();
+  }
+  releaseGateRef();
+}
+
+void LogEngine::clearLogCallbackConfig() {
+  const std::uint64_t prev =
+      g_gate_state.fetch_add(1, std::memory_order_acquire);
+  if (LOG_PREDICT_FALSE((prev & kGateClosedBit) != 0)) {
+    releaseGateRef();
+    return;
+  }
+  registerShutdown();
+  if (LogEngine* engine = g_engine.load(std::memory_order_acquire)) {
+    engine->setLogCallback(nullptr);
   }
   releaseGateRef();
 }
