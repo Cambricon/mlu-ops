@@ -42,6 +42,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -49,6 +51,7 @@
 #include <iterator>
 #include <memory>
 #include <mutex>  // NOLINT(build/c++11)
+#include <new>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -59,6 +62,24 @@
 BEGIN_LOG_NAMESPACE
 
 namespace {
+
+// 无锁引用计数门状态字：
+// - bit 63: 入口关闭位（1 表示已进入退出清理，拒绝新的租约获取）。
+// - bits 0..62: 活跃租约计数（持有引擎或正在执行初次构造的调用数）。
+constexpr std::uint64_t kGateClosedBit = std::uint64_t{1} << 63;
+constexpr std::uint64_t kGateRefMask = kGateClosedBit - 1;
+
+// 常量初始化且平凡析构，退出期任意阶段访问均安全。
+std::atomic<std::uint64_t> g_gate_state{0};
+std::atomic<LogEngine*> g_engine{nullptr};
+std::atomic<bool> g_default_log_file_disabled{false};
+
+// 仅用于冷路径同步首次引擎构造/发布与未初始化禁用落盘；热路径完全无锁。
+std::mutex& initMutex() {
+  alignas(std::mutex) static std::byte storage[sizeof(std::mutex)];
+  static std::mutex* const mutex = ::new (storage) std::mutex();
+  return *mutex;
+}
 
 constexpr auto kLogModules = projectLogModules<Severity>();
 
@@ -119,10 +140,12 @@ class CardFlag final : public spdlog::custom_flag_formatter {
 // 时加粗黄。
 class ModuleFlag final : public spdlog::custom_flag_formatter {
  public:
+  explicit ModuleFlag(const LogEngine& engine) : engine_(engine) {}
+
   void format(const spdlog::details::log_msg&, const std::tm&,
               spdlog::memory_buf_t& dest) override {
     const char* module = kProjectDisplayName;
-    if (LogEngine::instance().colorPrint()) {
+    if (engine_.colorPrint()) {
       // memory_buf_t 属 bundled fmt，外层 fmt 写不进去：先在栈 buffer
       // 格式化再拷贝。
       fmt::memory_buffer tmp;
@@ -136,14 +159,19 @@ class ModuleFlag final : public spdlog::custom_flag_formatter {
     }
   }
   std::unique_ptr<spdlog::custom_flag_formatter> clone() const override {
-    return std::make_unique<ModuleFlag>();
+    return std::make_unique<ModuleFlag>(engine_);
   }
+
+ private:
+  const LogEngine& engine_;
 };
 
 // 自定义 pattern flag %c：等级名（按 cvtSeverityToSpdlog 塌缩到 spdlog 级），
 // color_print_ 时按等级配色。
 class LevelFlag final : public spdlog::custom_flag_formatter {
  public:
+  explicit LevelFlag(const LogEngine& engine) : engine_(engine) {}
+
   void format(const spdlog::details::log_msg& msg, const std::tm&,
               spdlog::memory_buf_t& dest) override {
     // 等级名大写。
@@ -177,7 +205,7 @@ class LevelFlag final : public spdlog::custom_flag_formatter {
         break;
       }
     }
-    if (LogEngine::instance().colorPrint()) {
+    if (engine_.colorPrint()) {
       auto color = fmt::terminal_color::white;
       switch (msg.level) {
         case spdlog::level::err: {
@@ -213,17 +241,21 @@ class LevelFlag final : public spdlog::custom_flag_formatter {
     }
   }
   std::unique_ptr<spdlog::custom_flag_formatter> clone() const override {
-    return std::make_unique<LevelFlag>();
+    return std::make_unique<LevelFlag>(engine_);
   }
+
+ private:
+  const LogEngine& engine_;
 };
 
 // 屏幕用的带 head pattern formatter（时间/模块/等级/pid/Card，Debug 下
 // 追加 file:line tail）。
-std::unique_ptr<spdlog::pattern_formatter> makeConsoleFormatter() {
+std::unique_ptr<spdlog::pattern_formatter> makeConsoleFormatter(
+    const LogEngine& engine) {
   auto formatter = std::make_unique<spdlog::pattern_formatter>();
   formatter->add_flag<CardFlag>('k');
-  formatter->add_flag<ModuleFlag>('K');
-  formatter->add_flag<LevelFlag>('c');
+  formatter->add_flag<ModuleFlag>('K', engine);
+  formatter->add_flag<LevelFlag>('c', engine);
 #ifdef NDEBUG
   formatter->set_pattern("[%Y-%m-%d %H:%M:%S.%f][%K][%c][%P][Card:%k]: %v");
 #else
@@ -303,13 +335,116 @@ class FileSink final : public spdlog::sinks::base_sink<std::mutex> {
   std::ofstream stream_;
 };
 
-LogEngine& LogEngine::instance() {
-  static LogEngine engine;
-  return engine;
+void LogEngine::releaseGateRef() noexcept {
+  const std::uint64_t prev =
+      g_gate_state.fetch_sub(1, std::memory_order_acq_rel);
+  if (LOG_PREDICT_FALSE((prev & kGateClosedBit) != 0 &&
+                        (prev & kGateRefMask) == 1)) {
+    delete g_engine.exchange(nullptr, std::memory_order_acq_rel);
+  }
+}
+
+void LogEngine::closeAcquisition() noexcept {
+  // 先清宏层存活标志，再原子置关闭位：
+  // acquire() 读到关闭位返回空后，同一线程再读存活标志必为 0。
+  g_log_engine_alive_flag.store(0, std::memory_order_relaxed);
+  const std::uint64_t prev =
+      g_gate_state.fetch_or(kGateClosedBit, std::memory_order_acq_rel);
+  if ((prev & kGateClosedBit) == 0 && (prev & kGateRefMask) == 0) {
+    delete g_engine.exchange(nullptr, std::memory_order_acq_rel);
+  }
+}
+
+void LogEngine::Releaser::operator()(LogEngine* engine) const noexcept {
+  if (engine != nullptr) {
+    LogEngine::releaseGateRef();
+  }
+}
+
+void LogEngine::registerShutdown() {
+  // 将非平凡析构守卫放在一次性初始化 lambda 内，由平凡析构的 static const
+  // bool 保存初始化状态，避免并发或退出期控制流再次经过已析构块级静态对象
+  // （C++17 [basic.start.term]/4）。
+  static const bool registered = [] {
+    struct StopLogAcquisition {
+      ~StopLogAcquisition() noexcept { LogEngine::closeAcquisition(); }
+    };
+    static StopLogAcquisition stop;
+    (void)stop;
+    return true;
+  }();
+  (void)registered;
+}
+
+LogEngine::Lease LogEngine::acquire() {
+  const std::uint64_t prev =
+      g_gate_state.fetch_add(1, std::memory_order_acquire);
+  if (LOG_PREDICT_FALSE((prev & kGateClosedBit) != 0)) {
+    releaseGateRef();
+    return nullptr;
+  }
+  LogEngine* engine = g_engine.load(std::memory_order_acquire);
+  if (LOG_PREDICT_FALSE(engine == nullptr)) {
+    try {
+      registerShutdown();
+      std::lock_guard<std::mutex> lock(initMutex());
+      engine = g_engine.load(std::memory_order_relaxed);
+      if (engine == nullptr) {
+        auto* created = new LogEngine();
+        g_engine.store(created, std::memory_order_release);
+        engine = created;
+      }
+    } catch (...) {
+      releaseGateRef();
+      throw;
+    }
+  }
+  return Lease(engine);
+}
+
+bool LogEngine::isInitializedForTest() noexcept {
+  return g_engine.load(std::memory_order_relaxed) != nullptr;
+}
+
+void LogEngine::disableLogFileConfig() {
+  const std::uint64_t prev =
+      g_gate_state.fetch_add(1, std::memory_order_acquire);
+  if (LOG_PREDICT_FALSE((prev & kGateClosedBit) != 0)) {
+    releaseGateRef();
+    return;
+  }
+  registerShutdown();
+  LogEngine* engine = g_engine.load(std::memory_order_acquire);
+  if (engine == nullptr) {
+    // 与首次引擎构造/发布互斥，防止返回成功后才发布已启用落盘的引擎。
+    std::lock_guard<std::mutex> lock(initMutex());
+    g_default_log_file_disabled.store(true, std::memory_order_release);
+    engine = g_engine.load(std::memory_order_relaxed);
+  }
+  if (engine != nullptr) {
+    engine->disableLogFile();
+  }
+  releaseGateRef();
+}
+
+void LogEngine::clearLogCallbackConfig() {
+  const std::uint64_t prev =
+      g_gate_state.fetch_add(1, std::memory_order_acquire);
+  if (LOG_PREDICT_FALSE((prev & kGateClosedBit) != 0)) {
+    releaseGateRef();
+    return;
+  }
+  registerShutdown();
+  if (LogEngine* engine = g_engine.load(std::memory_order_acquire)) {
+    engine->setLogCallback(nullptr);
+  }
+  releaseGateRef();
 }
 
 LogEngine::LogEngine() : color_print_(getBoolEnvVar(kEnvColorPrint, true)) {
-  const bool only_show = getBoolEnvVar(kEnvOnlyShow, true);
+  const bool only_show =
+      g_default_log_file_disabled.load(std::memory_order_acquire) ||
+      getBoolEnvVar(kEnvOnlyShow, true);
   if (color_print_.load(std::memory_order_relaxed)) {
     color_print_.store(isPrintToScreen(), std::memory_order_relaxed);
   }
@@ -324,17 +459,9 @@ LogEngine::LogEngine() : color_print_(getBoolEnvVar(kEnvColorPrint, true)) {
 
   // 逐 sink 设 formatter（logger_->set_formatter 会把同一实例 clone 给所有
   // sink）。
-  console_sink->set_formatter(makeConsoleFormatter());
+  // 同步格式化期间，当前写入持有引擎引用。
+  console_sink->set_formatter(makeConsoleFormatter(*this));
   file_sink->set_formatter(std::make_unique<spdlog::pattern_formatter>("%v"));
-
-  // 构造完成，置存活标志，允许日志发射。
-  g_log_engine_alive_flag.store(kLogEngineAliveMagic,
-                                std::memory_order_relaxed);
-}
-
-LogEngine::~LogEngine() {
-  // 先清存活标志：此后 LogMessage 析构不再触碰已销毁的引擎成员。
-  g_log_engine_alive_flag.store(0, std::memory_order_relaxed);
 }
 
 bool LogEngine::colorPrint() const {
@@ -367,6 +494,7 @@ void LogEngine::setLogCallback(LogCallback callback) {
 }
 
 int LogEngine::initGlobalFromEnv() {
+  registerShutdown();
   const char* env = std::getenv(kEnvMaxLogLevel);
   const int initial = env ? parseMaxLogLevelValue(env, 0) : 0;
   int expected = kMaxLogLevelUnset;
@@ -449,11 +577,17 @@ LogMessage::LogMessage(std::string file, int line, Severity severity)
     : file_(file), line_(line), severity_(severity) {}
 
 LogMessage::~LogMessage() {
-  if (g_log_engine_alive_flag.load(std::memory_order_relaxed) !=
-      kLogEngineAliveMagic) {
+  // 退出期入口已关闭时直接返回；运行期按全局等级提前过滤，跳过 acquire()
+  // 和正文复制。
+  if (LOG_PREDICT_FALSE(!logEngineAlive())) {
     return;
   }
-  LogEngine::instance().Emit(severity_, file_, line_, stream_.str());
+  if (!LogEngine::shouldLog(severity_)) {
+    return;
+  }
+  if (auto engine = LogEngine::acquire()) {
+    engine->Emit(severity_, file_, line_, stream_.str());
+  }
 }
 
 std::stringstream& LogMessage::stream() { return stream_; }

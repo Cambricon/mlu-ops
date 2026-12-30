@@ -23,6 +23,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <chrono>  // NOLINT
@@ -222,35 +223,34 @@ class mluOpTrace {
   }
 
   ~mluOpTrace() {
-    dumpTraceData();
     mluOpInternalUnsubscribe(kernel_ctx_);
     mluOpInternalUnsubscribe(api_ctx_);
-  }
-
-  void subscribeTraceKernel() {
-    mluOpInternalSubscribe(MLUOP_EVENT_CNRT_INVOKE_KERNEL,
-                           (mluOpInternalHandler_t)traceKernel, nullptr,
-                           &kernel_ctx_);
-  }
-
-  void subscribeTraceApi() {
-    mluOpInternalSubscribe(MLUOP_EVENT_MLUOP_API,
-                           (mluOpInternalHandler_t)traceApi, nullptr,
-                           &api_ctx_);
+    dumpTraceData();
   }
 
   static int enable(uint32_t config) {
     if (mluop::getBoolEnvVar(CFG_ENUM_TO_STR(MLUOP_DUMP_API_COUNT), false)) {
-      // if (flag_dump_api()) {
-      // FIXME this is workaround to trigger cnlog init, and I could not init
-      // mluOpTrace before cnlog
       LOG(INFO) << "MLUOP Trace enabled";
     } else {
       VLOG(7) << "MLUOP Trace enabled";
     }
     if (config) {
-      getInstance().subscribeTraceKernel();
-      getInstance().subscribeTraceApi();
+      // Register log shutdown and subscribe (initializing Publisher) before
+      // constructing the trace singleton, so LIFO exit unsubscribes before
+      // ~Publisher() (no spurious "forgot unsubscribe" warning) and logs write
+      // errors before log shutdown without eagerly initializing LogEngine.
+      mluop::log::LogEngine::registerShutdown();
+      mluOpSubscriber_t kernel_ctx{};
+      mluOpSubscriber_t api_ctx{};
+      mluOpInternalSubscribe(MLUOP_EVENT_CNRT_INVOKE_KERNEL,
+                             (mluOpInternalHandler_t)traceKernel, nullptr,
+                             &kernel_ctx);
+      mluOpInternalSubscribe(MLUOP_EVENT_MLUOP_API,
+                             (mluOpInternalHandler_t)traceApi, nullptr,
+                             &api_ctx);
+      auto &instance = getInstance();
+      instance.kernel_ctx_ = kernel_ctx;
+      instance.api_ctx_ = api_ctx;
     }
     if (config & TRACE_KERNEL) {
       getInstance().trace_kernel_enabled = true;
@@ -278,7 +278,7 @@ class mluOpTrace {
       : api_counter_(
             std::vector<std::atomic_int>(0)) {
 #if DEBUG
-    printf("mluOpTrace singleten init\n");
+    LOG_DEBUG1("mluOpTrace singleten init");
 #endif
   }
   const std::string raw_data_dir_ = getRawDataDirName();
@@ -313,7 +313,7 @@ static void traceApi(const int *api_idx, void *) {
 // For debug purpose
 #if 0
 static void __attribute__((constructor)) _my_init() {
-  printf("====== mluop_trace constructor\n");
+  LOG_DEBUG1("====== mluop_trace constructor");
   mluOpTrace::enable(load_config_from_env_mluop_trace());
 }
 #endif
@@ -322,6 +322,8 @@ static int __attribute__((unused)) enable_flag =
 
 static void __attribute__((destructor(105))) mluOpTraceLibDestructor() {
 #if DEBUG
-  std::cout << "\033[1;33m mluop_trace fini \033[0m" << std::endl;
+  // This unload hook can run after C++ static destructors have finished.
+  std::puts("mluop_trace fini");
+  std::fflush(stdout);
 #endif
 }

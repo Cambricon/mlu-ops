@@ -85,7 +85,7 @@ constexpr bool severityEnabled(int severity, int max_level) {
 inline constexpr int kMaxLogLevelUnset = -1;
 inline std::atomic<int> g_max_log_level{kMaxLogLevelUnset};
 
-// 引擎存活标志：~LogEngine 时置 0，此后各日志入口不再发射。
+// 入口关闭后，已持有引擎引用的调用仍可完成写入。
 inline constexpr int kLogEngineAliveMagic = 1;
 inline std::atomic<int> g_log_engine_alive_flag{kLogEngineAliveMagic};
 
@@ -139,7 +139,21 @@ class LogMessage {
 // 日志引擎单例
 class LogEngine {
  public:
-  static LogEngine &instance();
+  struct Releaser {
+    void operator()(LogEngine *engine) const noexcept;
+  };
+  using Lease = std::unique_ptr<LogEngine, Releaser>;
+
+  // 返回引擎的活跃租约，入口关闭后返回空指针。
+  static Lease acquire();
+  // 供测试读取当前是否已发布引擎。
+  static bool isInitializedForTest() noexcept;
+  // 注册退出期关闭守卫，不构造引擎、不读取日志环境变量。
+  static void registerShutdown();
+  // 禁用日志文件落盘；入口已关闭或引擎未初始化时不构造引擎。
+  static void disableLogFileConfig();
+  // 清空日志回调；入口已关闭或引擎未初始化时不构造引擎。
+  static void clearLogCallbackConfig();
 
   LogEngine(const LogEngine &) = delete;
   LogEngine &operator=(const LogEngine &) = delete;
@@ -153,6 +167,7 @@ class LogEngine {
   }
 
   static inline void setMaxLogLevel(int level) {
+    registerShutdown();
     if (LOG_PREDICT_FALSE(level < kMinSeverity)) {
       level = kMinSeverity;
     } else if (LOG_PREDICT_FALSE(level > kMaxSeverity)) {
@@ -208,36 +223,33 @@ class LogEngine {
 
   // 普通 fmt 日志按全局和模块阈值过滤。
   template <typename... Args>
-  void EmitFmt(Severity severity, const char *file, int line,
-               fmt::string_view fmt, Args &&...args) {
+  static void EmitFmt(Severity severity, const char* file, int line,
+                      fmt::string_view fmt, Args&&... args) {
     EmitFmt(severity, file, line, LogModule::Default, fmt, args...);
   }
 
   template <typename... Args>
-  [[gnu::noinline]]
-  void EmitFmt(Severity severity, const char* file, int line, LogModule module,
-               fmt::string_view fmt, Args&&... args) {
-    // 引擎已析构（退出期）时不发射，避免访问已销毁单例成员。
-    if (LOG_PREDICT_FALSE(!logEngineAlive())) {
-      return;
+  [[gnu::noinline]] static void EmitFmt(Severity severity, const char* file,
+                                       int line, LogModule module,
+                                       fmt::string_view fmt, Args&&... args) {
+    if (!shouldLog(module, severity)) return;
+    if (auto engine = acquire()) {
+      engine->WriteFmt(severity, file, line, fmt, args...);
     }
-    if (!shouldLog(module, severity)) {
-      return;
-    }
-    WriteFmt(severity, file, line, fmt, args...);
   }
 
   // ERROR 支持模块标签，直接输出。
   template <typename... Args>
-  void EmitErrorFmt(const char* file, int line, fmt::string_view fmt,
-                    Args&&... args) {
-    if (LOG_PREDICT_FALSE(!logEngineAlive())) return;
-    WriteFmt(Severity::kError, file, line, fmt, args...);
+  static void EmitErrorFmt(const char* file, int line, fmt::string_view fmt,
+                           Args&&... args) {
+    if (auto engine = acquire()) {
+      engine->WriteFmt(Severity::kError, file, line, fmt, args...);
+    }
   }
 
   template <typename... Args>
-  void EmitErrorFmt(const char* file, int line, LogModule, fmt::string_view fmt,
-                    Args&&... args) {
+  static void EmitErrorFmt(const char* file, int line, LogModule,
+                           fmt::string_view fmt, Args&&... args) {
     EmitErrorFmt(file, line, fmt, args...);
   }
 
@@ -296,7 +308,10 @@ class LogEngine {
   static ModuleLevels initModuleLevels();
 
   LogEngine();
-  ~LogEngine();
+  ~LogEngine() = default;
+
+  static void releaseGateRef() noexcept;
+  static void closeAcquisition() noexcept;
 
   // severity -> spdlog level（仅 spdlog 语义用，显示不走 %L）。
   static spdlog::level::level_enum cvtSeverityToSpdlog(Severity severity);
@@ -353,7 +368,7 @@ END_LOG_NAMESPACE
         const auto& log_core_module = (first);                               \
         if (::LOG_CORE_NAMESPACE::LogEngine::moduleGate(log_core_module,     \
                                                         log_core_sev)) {     \
-          ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitFmt(               \
+          ::LOG_CORE_NAMESPACE::LogEngine::EmitFmt(                          \
               log_core_sev, __FILE__, __LINE__, log_core_module,             \
               ##__VA_ARGS__);                                                \
         }                                                                    \
@@ -362,9 +377,9 @@ END_LOG_NAMESPACE
                 LOG_PREDICT_FALSE(                                           \
                     ::LOG_CORE_NAMESPACE::LogEngine::globalMayPass(          \
                         log_core_sev))) &&                                   \
-               ::LOG_CORE_NAMESPACE::LogEngine::shouldLog(log_core_sev) &&   \
-               ::LOG_CORE_NAMESPACE::logEngineAlive()) {                     \
-      ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitFmt(                   \
+               ::LOG_CORE_NAMESPACE::logEngineAlive() &&                     \
+               ::LOG_CORE_NAMESPACE::LogEngine::shouldLog(log_core_sev)) {   \
+      ::LOG_CORE_NAMESPACE::LogEngine::EmitFmt(                              \
           log_core_sev, __FILE__, __LINE__, first, ##__VA_ARGS__);           \
     }                                                                        \
   })
@@ -373,7 +388,7 @@ END_LOG_NAMESPACE
   ({                                                                         \
     LOG_CORE_CHECK_MODULE_ARG(first);                                        \
     if (::LOG_CORE_NAMESPACE::logEngineAlive()) {                            \
-      ::LOG_CORE_NAMESPACE::LogEngine::instance().EmitErrorFmt(              \
+      ::LOG_CORE_NAMESPACE::LogEngine::EmitErrorFmt(                         \
           __FILE__, __LINE__, first, ##__VA_ARGS__);                         \
     }                                                                        \
   })

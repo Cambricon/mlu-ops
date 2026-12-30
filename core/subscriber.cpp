@@ -21,6 +21,13 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  *************************************************************************/
 
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <mutex>  // NOLINT(build/c++11)
+#include <new>
+
 #include "mlu_op_internal_api.h"
 
 #include "macros.h"
@@ -30,6 +37,110 @@
 namespace mluop {
 namespace pubsub {
 
+namespace {
+
+constexpr std::uint64_t kPubGateClosedBit = std::uint64_t{1} << 63;
+constexpr std::uint64_t kPubGateRefMask = kPubGateClosedBit - 1;
+
+std::atomic<std::uint64_t> g_pub_gate_state{0};
+std::atomic<Publisher *> g_publisher{nullptr};
+
+std::mutex &pubInitMutex() {
+  alignas(std::mutex) static std::byte storage[sizeof(std::mutex)];
+  static std::mutex *const mutex = ::new (storage) std::mutex();
+  return *mutex;
+}
+
+}  // namespace
+
+void Publisher::releaseGateRef() noexcept {
+  const std::uint64_t prev =
+      g_pub_gate_state.fetch_sub(1, std::memory_order_acq_rel);
+  if (MLUOP_PREDICT_FALSE((prev & kPubGateClosedBit) != 0 &&
+                          (prev & kPubGateRefMask) == 1)) {
+    delete g_publisher.exchange(nullptr, std::memory_order_acq_rel);
+  }
+}
+
+void Publisher::closeAcquisition() noexcept {
+  const std::uint64_t prev =
+      g_pub_gate_state.fetch_or(kPubGateClosedBit, std::memory_order_acq_rel);
+  if ((prev & kPubGateClosedBit) == 0 && (prev & kPubGateRefMask) == 0) {
+    delete g_publisher.exchange(nullptr, std::memory_order_acq_rel);
+  }
+}
+
+void Publisher::Releaser::operator()(Publisher *pub) const noexcept {
+  if (pub != nullptr) {
+    Publisher::releaseGateRef();
+  }
+}
+
+void Publisher::registerShutdown() {
+  static const bool registered = [] {
+    struct StopPublisher {
+      ~StopPublisher() noexcept { Publisher::closeAcquisition(); }
+    };
+    static StopPublisher stop;
+    (void)stop;
+    return true;
+  }();
+  (void)registered;
+}
+
+Publisher::Lease Publisher::acquire() {
+  const std::uint64_t prev =
+      g_pub_gate_state.fetch_add(1, std::memory_order_acquire);
+  if (MLUOP_PREDICT_FALSE((prev & kPubGateClosedBit) != 0)) {
+    releaseGateRef();
+    return nullptr;
+  }
+  Publisher *pub = g_publisher.load(std::memory_order_acquire);
+  if (MLUOP_PREDICT_FALSE(pub == nullptr)) {
+    try {
+      registerShutdown();
+      std::lock_guard<std::mutex> lock(pubInitMutex());
+      pub = g_publisher.load(std::memory_order_relaxed);
+      if (pub == nullptr) {
+        auto *created = new Publisher();
+        g_publisher.store(created, std::memory_order_release);
+        pub = created;
+      }
+    } catch (...) {
+      releaseGateRef();
+      throw;
+    }
+  }
+  return Lease(pub);
+}
+
+Publisher::Lease Publisher::tryAcquireExisting() {
+  const std::uint64_t prev =
+      g_pub_gate_state.fetch_add(1, std::memory_order_acquire);
+  if (MLUOP_PREDICT_FALSE((prev & kPubGateClosedBit) != 0)) {
+    releaseGateRef();
+    return nullptr;
+  }
+  Publisher *pub = g_publisher.load(std::memory_order_acquire);
+  if (pub == nullptr) {
+    releaseGateRef();
+    return nullptr;
+  }
+  return Lease(pub);
+}
+
+void Publisher::publish(EventType event, const void *params) {
+  auto pub = tryAcquireExisting();
+  if (MLUOP_PREDICT_FALSE(!pub)) return;
+  // TODO(NONE): handle event type ALL
+  ReadLock lock(pub->mtx_pubsub_);
+  auto it = pub->subscriber_manager_.find(event);
+  if (it == pub->subscriber_manager_.end()) return;
+  for (const auto &handler : it->second) {
+    handler.second.first(params, handler.second.second);
+  }
+}
+
 size_t Publisher::subscribe(EventType event,
                             std::function<void(const void *, void *)> handler,
                             void *usr) {
@@ -37,45 +148,50 @@ size_t Publisher::subscribe(EventType event,
   instance().subscriber_manager[event].emplace_back(handler, usr);
   return instance().subscriber_manager[event].size();
 #endif
+  auto pub = acquire();
+  if (MLUOP_PREDICT_FALSE(!pub)) return 0;
   std::shared_ptr<char> key(new char);
-  WriteLock lock(instance().mtx_pubsub_);
-  instance().subscriber_manager_[event][key] = {handler, usr};
+  WriteLock lock(pub->mtx_pubsub_);
+  pub->subscriber_manager_[event][key] = {handler, usr};
   size_t key_idx = reinterpret_cast<size_t>(key.get());
-  instance().ugly_key_store_[key_idx] = key;
+  pub->ugly_key_store_[key_idx] = key;
   return key_idx;
+}
+
+void Publisher::unsubscribeLocked(EventType event, size_t idx) {
+  auto kv_key = ugly_key_store_.find(idx);
+  if (kv_key == ugly_key_store_.end()) return;
+  if (kv_key->second.use_count() > 0) {
+    subscriber_manager_[event].erase(kv_key->second);
+    ugly_key_store_.erase(idx);
+  }
 }
 
 void Publisher::unsubscribe(EventType event, size_t idx) {
   // TODO(NONE): return type should be status enum
   // TODO(NONE): check idx existence, check key existence
-  WriteLock lock(instance().mtx_pubsub_);
-  auto kv_key = instance().ugly_key_store_.find(idx);
-  if (kv_key == instance().ugly_key_store_.end()) return;
-  if (kv_key->second.use_count() > 0) {
-    instance().subscriber_manager_[event].erase(kv_key->second);
-    instance().ugly_key_store_.erase(idx);
-  }
+  auto pub = tryAcquireExisting();
+  if (MLUOP_PREDICT_FALSE(!pub)) return;
+  WriteLock lock(pub->mtx_pubsub_);
+  pub->unsubscribeLocked(event, idx);
 }
 
 // save ::subscribe called internally (which has no corresponding ::unsubscribe)
 void Publisher::save_internal_subscriber(EventType event, size_t idx) {
-  static std::mutex mtx;
-  std::lock_guard<std::mutex> lck(mtx);
-  instance().internal_subscribers_.emplace_back(event, idx);
+  auto pub = acquire();
+  if (MLUOP_PREDICT_FALSE(!pub)) return;
+  WriteLock lock(pub->mtx_pubsub_);
+  pub->internal_subscribers_.emplace_back(event, idx);
 }
-
-bool Publisher::delete_flag = false;
 
 Publisher::~Publisher() {
   for (auto &sub : internal_subscribers_) {
-    unsubscribe(std::get<0>(sub), std::get<1>(sub));
+    unsubscribeLocked(std::get<0>(sub), std::get<1>(sub));
   }
-  ReadLock lock(instance().mtx_pubsub_);
-  if (instance().ugly_key_store_.size()) {
+  if (!ugly_key_store_.empty()) {
     LOG(WARNING) << "forgot unsubscribe mluOp event or unsubscribe will be "
                     "called after this destructor";
   }
-  Publisher::delete_flag = true;
 }
 
 }  // namespace pubsub

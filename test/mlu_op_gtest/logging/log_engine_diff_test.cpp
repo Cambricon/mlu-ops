@@ -127,7 +127,7 @@ constexpr const char* kGolden[8] = {
 
 TEST(LogEngineGolden, ByteForByteBaseline) {
   // 放行全部级别（0..7），确保每种 severity 都真正输出。
-  mluop::log::LogEngine::instance().setMaxLogLevel(
+  mluop::log::LogEngine::setMaxLogLevel(
       static_cast<int>(mluop::log::Severity::kDebug4));
 
   for (int sev = 0; sev <= 7; ++sev) {

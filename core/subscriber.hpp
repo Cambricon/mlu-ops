@@ -24,6 +24,7 @@
 
 #include <stdint.h>
 
+#include <atomic>
 #include <functional>
 #include <list>
 #include <map>
@@ -105,20 +106,7 @@ class Publisher {
  public:
   using EventHandler =
       std::pair<std::function<void(const void *, void *)>, void *>;
-  static Publisher &instance() {
-    static Publisher publisher;
-    return publisher;
-  }
-  static void publish(EventType event, const void *params) {
-    if (MLUOP_PREDICT_FALSE(delete_flag)) return;
-    // TODO handle event type ALL
-    const auto &handlers = instance().subscriber_manager_[event];
-    ReadLock lock(instance().mtx_pubsub_);
-    for (const auto &handler : handlers) {
-      handler.second.first(params, handler.second.second);
-      // handler.first(params, handler.second);
-    }
-  }
+  static void publish(EventType event, const void *params);
   static size_t subscribe(EventType event,
                           std::function<void(const void *, void *)> handler,
                           void *usr);
@@ -127,10 +115,23 @@ class Publisher {
   ~Publisher();
 
  private:
+  struct Releaser {
+    void operator()(Publisher *pub) const noexcept;
+  };
+  using Lease = std::unique_ptr<Publisher, Releaser>;
+
+  static Lease acquire();
+  static Lease tryAcquireExisting();
+  static void registerShutdown();
+  static void releaseGateRef() noexcept;
+  static void closeAcquisition() noexcept;
+
   explicit Publisher() = default;
   Publisher(const Publisher &) = delete;
   Publisher &operator=(const Publisher &) = delete;
   Publisher(Publisher &&) = delete;
+  void unsubscribeLocked(EventType event, size_t idx);
+
   std::unordered_map<EventType, std::map<std::shared_ptr<char>, EventHandler>>
       subscriber_manager_{
           {EventType::BANG_REGISTER_FUNCTION, {}},
@@ -143,10 +144,6 @@ class Publisher {
   pthread_rwlock_t mtx_pubsub_ = PTHREAD_RWLOCK_INITIALIZER;
 
   std::list<std::tuple<EventType, size_t>> internal_subscribers_;
-
-  // XXX ugly workaround to avoid ASan's 'Use After Free' when mluOp is called
-  // by `dlopen`
-  static bool delete_flag;
 };
 
 }  // namespace pubsub
