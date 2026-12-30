@@ -39,7 +39,6 @@
 #include "core/tool.h"
 #include "core/config_env.h"
 #include "core/mlu_op_internal_api.h"
-#include "core/subscriber.hpp"
 
 #define TRACE_RAW_DATA_FILE_NAME std::string("mlu_op_trace_raw_data")
 #define TRACE_RAW_DATA_DIR_DEFAULT std::string(".")
@@ -248,11 +247,10 @@ class mluOpTrace {
       VLOG(7) << "MLUOP Trace enabled";
     }
     if (config) {
-      // Initialize both before the trace so its destructor can log write errors
-      // and unsubscribe. The subscription calls first access Publisher after
-      // getInstance() has constructed the trace.
-      (void)mluop::log::LogEngine::acquire();
-      (void)mluop::pubsub::Publisher::instance();
+      // Register log shutdown before constructing the trace singleton so
+      // ~mluOpTrace() can still log write errors, without eagerly constructing
+      // LogEngine (and freezing log env vars) before main().
+      mluop::log::LogEngine::registerShutdown();
       getInstance().subscribeTraceKernel();
       getInstance().subscribeTraceApi();
     }

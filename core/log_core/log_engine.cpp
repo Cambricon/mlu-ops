@@ -43,6 +43,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -50,7 +51,6 @@
 #include <iterator>
 #include <memory>
 #include <mutex>  // NOLINT(build/c++11)
-#include <new>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -62,22 +62,16 @@ BEGIN_LOG_NAMESPACE
 
 namespace {
 
-using EnginePtr = std::shared_ptr<LogEngine>;
-#ifdef __cpp_lib_atomic_shared_ptr
-using EngineSlot = std::atomic<EnginePtr>;
-#else
-using EngineSlot = EnginePtr;  // C++17 的 shared_ptr 原子重载。
-#endif
+// 无锁引用计数门状态字：
+// - bit 63: 入口关闭位（1 表示已进入退出清理，拒绝新的租约获取）。
+// - bits 0..62: 活跃租约计数（持有引擎或正在执行初次构造的调用数）。
+constexpr std::uint64_t kGateClosedBit = std::uint64_t{1} << 63;
+constexpr std::uint64_t kGateRefMask = kGateClosedBit - 1;
 
-struct StopLogAcquisition {
-  EngineSlot* slot;
-
-  ~StopLogAcquisition() noexcept {
-    // acquire() 读到空指针后，同一线程再读存活标志必为 0。
-    g_log_engine_alive_flag.store(0, std::memory_order_relaxed);
-    std::atomic_exchange(slot, EnginePtr{});
-  }
-};
+// 常量初始化且平凡析构，退出期任意阶段访问均安全。
+std::atomic<std::uint64_t> g_gate_state{0};
+std::atomic<LogEngine*> g_engine{nullptr};
+std::atomic<bool> g_default_log_file_disabled{false};
 
 constexpr auto kLogModules = projectLogModules<Severity>();
 
@@ -333,21 +327,98 @@ class FileSink final : public spdlog::sinks::base_sink<std::mutex> {
   std::ofstream stream_;
 };
 
-std::shared_ptr<LogEngine> LogEngine::acquire() {
-  static EngineSlot* const slot = [] {
-    // 更晚的静态析构函数仍可能调用 acquire()，保留已清空的槽位。
-    // 将 stop 放在一次性初始化中，避免这些调用经过已析构的局部静态对象。
-    alignas(EngineSlot) static std::byte storage[sizeof(EngineSlot)];
-    auto* p = ::new (storage)
-        EngineSlot(EnginePtr(new LogEngine, [](LogEngine* e) { delete e; }));
-    static StopLogAcquisition stop{p};
-    return p;
-  }();
-  return std::atomic_load(slot);
+void LogEngine::releaseGateRef() noexcept {
+  const std::uint64_t prev =
+      g_gate_state.fetch_sub(1, std::memory_order_acq_rel);
+  if (LOG_PREDICT_FALSE((prev & kGateClosedBit) != 0 &&
+                        (prev & kGateRefMask) == 1)) {
+    delete g_engine.exchange(nullptr, std::memory_order_acq_rel);
+  }
+}
+
+void LogEngine::closeAcquisition() noexcept {
+  // 先清宏层存活标志再置关闭位：acquire() 读到关闭位返回空后，
+  // 同一线程再读存活标志必为 0。
+  g_log_engine_alive_flag.store(0, std::memory_order_relaxed);
+  const std::uint64_t prev =
+      g_gate_state.fetch_or(kGateClosedBit, std::memory_order_acq_rel);
+  if ((prev & kGateClosedBit) == 0 && (prev & kGateRefMask) == 0) {
+    delete g_engine.exchange(nullptr, std::memory_order_acq_rel);
+  }
+}
+
+void LogEngine::Releaser::operator()(LogEngine* engine) const noexcept {
+  if (engine != nullptr) {
+    LogEngine::releaseGateRef();
+  }
+}
+
+void LogEngine::registerShutdown() {
+  struct StopLogAcquisition {
+    ~StopLogAcquisition() noexcept { LogEngine::closeAcquisition(); }
+  };
+  static StopLogAcquisition stop;
+  (void)stop;
+}
+
+LogEngine::Lease LogEngine::acquire() {
+  const std::uint64_t prev =
+      g_gate_state.fetch_add(1, std::memory_order_acquire);
+  if (LOG_PREDICT_FALSE((prev & kGateClosedBit) != 0)) {
+    releaseGateRef();
+    return nullptr;
+  }
+  LogEngine* engine = g_engine.load(std::memory_order_acquire);
+  if (LOG_PREDICT_FALSE(engine == nullptr)) {
+    try {
+      registerShutdown();
+      static LogEngine* const instance = [] {
+        auto* created = new LogEngine();
+        g_engine.store(created, std::memory_order_release);
+        return created;
+      }();
+      engine = instance;
+    } catch (...) {
+      releaseGateRef();
+      throw;
+    }
+  }
+  return Lease(engine);
+}
+
+LogEngine::Lease LogEngine::tryAcquireExisting() {
+  const std::uint64_t prev =
+      g_gate_state.fetch_add(1, std::memory_order_acquire);
+  if (LOG_PREDICT_FALSE((prev & kGateClosedBit) != 0)) {
+    releaseGateRef();
+    return nullptr;
+  }
+  LogEngine* engine = g_engine.load(std::memory_order_acquire);
+  if (engine == nullptr) {
+    releaseGateRef();
+    return nullptr;
+  }
+  return Lease(engine);
+}
+
+void LogEngine::disableLogFileConfig() {
+  const std::uint64_t prev =
+      g_gate_state.fetch_add(1, std::memory_order_acquire);
+  if (LOG_PREDICT_FALSE((prev & kGateClosedBit) != 0)) {
+    releaseGateRef();
+    return;
+  }
+  g_default_log_file_disabled.store(true, std::memory_order_release);
+  if (LogEngine* engine = g_engine.load(std::memory_order_acquire)) {
+    engine->disableLogFile();
+  }
+  releaseGateRef();
 }
 
 LogEngine::LogEngine() : color_print_(getBoolEnvVar(kEnvColorPrint, true)) {
-  const bool only_show = getBoolEnvVar(kEnvOnlyShow, true);
+  const bool only_show =
+      g_default_log_file_disabled.load(std::memory_order_acquire) ||
+      getBoolEnvVar(kEnvOnlyShow, true);
   if (color_print_.load(std::memory_order_relaxed)) {
     color_print_.store(isPrintToScreen(), std::memory_order_relaxed);
   }
@@ -397,6 +468,7 @@ void LogEngine::setLogCallback(LogCallback callback) {
 }
 
 int LogEngine::initGlobalFromEnv() {
+  registerShutdown();
   const char* env = std::getenv(kEnvMaxLogLevel);
   const int initial = env ? parseMaxLogLevelValue(env, 0) : 0;
   int expected = kMaxLogLevelUnset;
@@ -479,7 +551,11 @@ LogMessage::LogMessage(std::string file, int line, Severity severity)
     : file_(file), line_(line), severity_(severity) {}
 
 LogMessage::~LogMessage() {
-  // 流式日志按全局等级提前过滤，跳过 acquire() 和正文复制。
+  // 退出期入口已关闭时直接返回；运行期按全局等级提前过滤，跳过 acquire()
+  // 和正文复制。
+  if (LOG_PREDICT_FALSE(!logEngineAlive())) {
+    return;
+  }
   if (!LogEngine::shouldLog(severity_)) {
     return;
   }

@@ -139,8 +139,19 @@ class LogMessage {
 // 日志引擎单例
 class LogEngine {
  public:
-  // 返回引擎的强引用，入口关闭后返回空指针。
-  static std::shared_ptr<LogEngine> acquire();
+  struct Releaser {
+    void operator()(LogEngine *engine) const noexcept;
+  };
+  using Lease = std::unique_ptr<LogEngine, Releaser>;
+
+  // 返回引擎的活跃租约，入口关闭后返回空指针。
+  static Lease acquire();
+  // 仅当引擎已初始化且入口未关闭时返回租约，否则返回空指针（不触发初始化）。
+  static Lease tryAcquireExisting();
+  // 注册退出期关闭守卫，不构造引擎、不读取日志环境变量。
+  static void registerShutdown();
+  // 禁用日志文件落盘；入口已关闭或引擎未初始化时不构造引擎。
+  static void disableLogFileConfig();
 
   LogEngine(const LogEngine &) = delete;
   LogEngine &operator=(const LogEngine &) = delete;
@@ -154,6 +165,7 @@ class LogEngine {
   }
 
   static inline void setMaxLogLevel(int level) {
+    registerShutdown();
     if (LOG_PREDICT_FALSE(level < kMinSeverity)) {
       level = kMinSeverity;
     } else if (LOG_PREDICT_FALSE(level > kMaxSeverity)) {
@@ -295,6 +307,9 @@ class LogEngine {
 
   LogEngine();
   ~LogEngine() = default;
+
+  static void releaseGateRef() noexcept;
+  static void closeAcquisition() noexcept;
 
   // severity -> spdlog level（仅 spdlog 语义用，显示不走 %L）。
   static spdlog::level::level_enum cvtSeverityToSpdlog(Severity severity);

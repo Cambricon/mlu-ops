@@ -21,6 +21,8 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  *************************************************************************/
 
+#include <memory>
+
 #include "mlu_op_internal_api.h"
 
 #include "macros.h"
@@ -37,6 +39,9 @@ size_t Publisher::subscribe(EventType event,
   instance().subscriber_manager[event].emplace_back(handler, usr);
   return instance().subscriber_manager[event].size();
 #endif
+  if (MLUOP_PREDICT_FALSE(delete_flag.load(std::memory_order_acquire))) {
+    return 0;
+  }
   std::shared_ptr<char> key(new char);
   WriteLock lock(instance().mtx_pubsub_);
   instance().subscriber_manager_[event][key] = {handler, usr};
@@ -48,6 +53,9 @@ size_t Publisher::subscribe(EventType event,
 void Publisher::unsubscribe(EventType event, size_t idx) {
   // TODO(NONE): return type should be status enum
   // TODO(NONE): check idx existence, check key existence
+  if (MLUOP_PREDICT_FALSE(delete_flag.load(std::memory_order_acquire))) {
+    return;
+  }
   WriteLock lock(instance().mtx_pubsub_);
   auto kv_key = instance().ugly_key_store_.find(idx);
   if (kv_key == instance().ugly_key_store_.end()) return;
@@ -59,23 +67,30 @@ void Publisher::unsubscribe(EventType event, size_t idx) {
 
 // save ::subscribe called internally (which has no corresponding ::unsubscribe)
 void Publisher::save_internal_subscriber(EventType event, size_t idx) {
+  if (MLUOP_PREDICT_FALSE(delete_flag.load(std::memory_order_acquire))) {
+    return;
+  }
   static std::mutex mtx;
   std::lock_guard<std::mutex> lck(mtx);
   instance().internal_subscribers_.emplace_back(event, idx);
 }
 
-bool Publisher::delete_flag = false;
+std::atomic<bool> Publisher::delete_flag{false};
 
 Publisher::~Publisher() {
   for (auto &sub : internal_subscribers_) {
     unsubscribe(std::get<0>(sub), std::get<1>(sub));
   }
-  ReadLock lock(instance().mtx_pubsub_);
-  if (instance().ugly_key_store_.size()) {
+  bool has_remaining = false;
+  {
+    WriteLock lock(mtx_pubsub_);
+    has_remaining = !ugly_key_store_.empty();
+    Publisher::delete_flag.store(true, std::memory_order_release);
+  }
+  if (has_remaining) {
     LOG(WARNING) << "forgot unsubscribe mluOp event or unsubscribe will be "
                     "called after this destructor";
   }
-  Publisher::delete_flag = true;
 }
 
 }  // namespace pubsub

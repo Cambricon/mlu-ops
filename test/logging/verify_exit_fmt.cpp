@@ -87,12 +87,14 @@ void expectStatus(const char* operation, mluOpStatus_t actual,
 }
 
 struct EarlyLogger {
+  enum class Mode { kCallback, kNoCallback, kFilteredOnly };
+
   std::promise<void> entered;
   std::promise<void> resume;
   std::future<void> entered_future;
   std::future<void> resume_future;
   std::thread worker;
-  bool use_callback = true;
+  Mode mode = Mode::kCallback;
   int callbacks = 0;
 
   void pause() {
@@ -101,20 +103,33 @@ struct EarlyLogger {
   }
 
   ~EarlyLogger() {
-    // 工作线程仍持有引擎，此时入口应已关闭。
+    // 此时入口应已关闭（在途模式下工作线程仍持有引擎）。
     checkClosed();
-    resume.set_value();
-    worker.join();
+    if (mode != Mode::kFilteredOnly) {
+      resume.set_value();
+      worker.join();
+    } else if (mluop::log::LogEngine::acquire() != nullptr ||
+               mluop::log::LogEngine::tryAcquireExisting() != nullptr) {
+      std::fputs("LogEngine was created after filtered-only shutdown\n",
+                 stderr);
+      std::abort();
+    }
 
-    // 最后一个在途引用已释放，配置调用应保留原文件内容和日志等级。
+    // 配置调用应被忽略，保留原文件内容和日志等级。
     expectStatus("disable log file", mluOpSetLogFile(nullptr));
     expectStatus("reopen log file", mluOpSetLogFile(log_path));
     expectStatus("empty log filename", mluOpSetLogFile(""),
                  MLUOP_STATUS_BAD_PARAM);
     expectStatus("disable color", mluOpSetLogColorPrint(0));
     expectStatus("clear callback", mluOpSetLogCallback(nullptr));
-    expectStatus("set max level", mluOpSetMaxLogLevel(MLUOP_LOG_LEVEL_ERROR));
-    if (mluop::log::LogEngine::maxLogLevel() != MLUOP_LOG_LEVEL_DEBUG4) {
+    const MluOpLogLevel expected_level = mode == Mode::kFilteredOnly
+                                             ? MLUOP_LOG_LEVEL_ERROR
+                                             : MLUOP_LOG_LEVEL_DEBUG4;
+    const MluOpLogLevel new_level = mode == Mode::kFilteredOnly
+                                        ? MLUOP_LOG_LEVEL_DEBUG4
+                                        : MLUOP_LOG_LEVEL_ERROR;
+    expectStatus("set max level", mluOpSetMaxLogLevel(new_level));
+    if (mluop::log::LogEngine::maxLogLevel() != expected_level) {
       std::fputs("Log level changed after shutdown\n", stderr);
       std::abort();
     }
@@ -123,10 +138,15 @@ struct EarlyLogger {
     std::ifstream file(log_path);
     const std::string actual((std::istreambuf_iterator<char>(file)), {});
     std::remove(log_path);
-    const char* expected = use_callback
-                               ? "main-log-hello\nin-flight callback 42\n"
-                               : "main-log-hello\nin-flight fmt 7\n";
-    if (actual != expected || callbacks != (use_callback ? 1 : 0)) {
+    const char* expected = "";
+    int expected_callbacks = 0;
+    if (mode == Mode::kCallback) {
+      expected = "main-log-hello\nin-flight callback 42\n";
+      expected_callbacks = 1;
+    } else if (mode == Mode::kNoCallback) {
+      expected = "main-log-hello\nin-flight fmt 7\n";
+    }
+    if (actual != expected || callbacks != expected_callbacks) {
       std::fprintf(stderr, "Callbacks: %d, unexpected log contents: %s\n",
                    callbacks, actual.c_str());
       std::abort();
@@ -147,7 +167,9 @@ std::ostream& operator<<(std::ostream& out, DelayedValue) {
 
 int main(int argc, char** argv) {
   if (argc == 2 && std::strcmp(argv[1], "--no-callback") == 0) {
-    early.use_callback = false;
+    early.mode = EarlyLogger::Mode::kNoCallback;
+  } else if (argc == 2 && std::strcmp(argv[1], "--filtered-only") == 0) {
+    early.mode = EarlyLogger::Mode::kFilteredOnly;
   } else if (argc != 1) {
     std::abort();
   }
@@ -158,6 +180,20 @@ int main(int argc, char** argv) {
   const int fd = mkstemp(log_path);
   if (fd == -1) std::abort();
   close(fd);
+  if (early.mode == EarlyLogger::Mode::kFilteredOnly) {
+    if (setenv("MLUOP_LOG_MAX_LEVEL", "ERROR", 1) != 0) {
+      std::abort();
+    }
+    // 仅触发被过滤的流式/fmt 日志，运行期不应构造 LogEngine，但退出守卫须生效。
+    LOG(INFO) << "filtered-stream";
+    LOG_INFO("filtered-fmt {}", 1);
+    if (mluop::log::LogEngine::tryAcquireExisting() != nullptr) {
+      std::fputs("LogEngine unexpectedly initialized for filtered logs\n",
+                 stderr);
+      std::abort();
+    }
+    return 0;
+  }
   early.entered_future = early.entered.get_future();
   early.resume_future = early.resume.get_future();
   // 放行所有等级，确保退出期消息只因入口关闭而被跳过。
@@ -165,7 +201,7 @@ int main(int argc, char** argv) {
   mluOpSetLogFile(log_path);
   LOG_ERROR("main-log-hello");
 
-  if (early.use_callback) {
+  if (early.mode == EarlyLogger::Mode::kCallback) {
     mluOpSetLogCallback([](int level, const char*, const char* body) {
       if (level != MLUOP_LOG_LEVEL_ERROR ||
           std::strcmp(body, "in-flight callback 42") != 0) {

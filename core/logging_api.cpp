@@ -45,17 +45,23 @@ mluOpStatus_t MLUOP_WIN_API mluOpSetLogFile(const char* file_name) {
   if (file_name != nullptr && file_name[0] == '\0') {
     return MLUOP_STATUS_BAD_PARAM;
   }
+  if (file_name == nullptr) {
+    mluop::log::LogEngine::disableLogFileConfig();
+    return MLUOP_STATUS_SUCCESS;
+  }
   if (auto engine = mluop::log::LogEngine::acquire()) {
-    if (file_name == nullptr) {
-      engine->disableLogFile();
-    } else {
-      engine->setLogFile(file_name);
-    }
+    engine->setLogFile(file_name);
   }
   return MLUOP_STATUS_SUCCESS;
 }
 
 mluOpStatus_t MLUOP_WIN_API mluOpSetLogCallback(MluOpLogCallback callback) {
+  if (callback == nullptr) {
+    if (auto engine = mluop::log::LogEngine::tryAcquireExisting()) {
+      engine->setLogCallback(nullptr);
+    }
+    return MLUOP_STATUS_SUCCESS;
+  }
   if (auto engine = mluop::log::LogEngine::acquire()) {
     engine->setLogCallback(reinterpret_cast<mluop::log::LogCallback>(callback));
   }

@@ -24,6 +24,7 @@
 
 #include <stdint.h>
 
+#include <atomic>
 #include <functional>
 #include <list>
 #include <map>
@@ -110,7 +111,9 @@ class Publisher {
     return publisher;
   }
   static void publish(EventType event, const void *params) {
-    if (MLUOP_PREDICT_FALSE(delete_flag)) return;
+    if (MLUOP_PREDICT_FALSE(delete_flag.load(std::memory_order_acquire))) {
+      return;
+    }
     // TODO handle event type ALL
     const auto &handlers = instance().subscriber_manager_[event];
     ReadLock lock(instance().mtx_pubsub_);
@@ -146,7 +149,7 @@ class Publisher {
 
   // XXX ugly workaround to avoid ASan's 'Use After Free' when mluOp is called
   // by `dlopen`
-  static bool delete_flag;
+  static std::atomic<bool> delete_flag;
 };
 
 }  // namespace pubsub
